@@ -50,17 +50,33 @@
   --accent-text: #4b5823;
   --accent-glow: rgba(110, 124, 58, 0.7);
 
+  --ink-rgb: 20 22 26;
+  --rim: rgba(255, 255, 255, 0.95);
+  --rim-soft: rgba(255, 255, 255, 0.7);
+  --edge: inset 0 1px 0 #fff;
+  --lift: 0 12px 26px -16px rgba(55, 65, 95, 0.4);
+  --panel-fill: rgba(255, 255, 255, 0.28);
+  --panel-edge: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --good-ink: #3f7a5a;
+  --good-bar: rgba(47, 138, 89, 0.55);
+  --bad-ink: #a83a32;
+  --bad-wash: rgba(223, 94, 85, 0.13);
+  --menu-fill: rgba(250, 251, 253, 0.97);
+  --raised: #fff;
+  --topbar-fill: rgba(217, 221, 229, 0.72);
+  --button-fill: rgba(255, 255, 255, 0.55);
+  --button-hover: rgba(255, 255, 255, 0.9);
   --glass: linear-gradient(
     180deg,
     rgba(255, 255, 255, 0.78),
     rgba(255, 255, 255, 0.52)
   );
   --glass-fill: rgba(255, 255, 255, 0.3);
-  --glass-line: rgba(14, 14, 14, 0.09);
+  --glass-line: rgb(var(--ink-rgb) / 0.09);
   --glass-edge: inset 0 1px 0 rgba(255, 255, 255, 0.95);
   --glass-drop: 0 30px 60px -34px rgba(48, 46, 20, 0.35);
-  --hairline: rgba(14, 14, 14, 0.08);
-  --hover: rgba(14, 14, 14, 0.05);
+  --hairline: rgb(var(--ink-rgb) / 0.08);
+  --hover: rgb(var(--ink-rgb) / 0.05);
   --well: rgba(255, 255, 255, 0.6);
 
   --r-xl: 30px;
@@ -143,7 +159,7 @@ select {
 }
 input::placeholder,
 textarea::placeholder {
-  color: rgba(14, 14, 14, 0.42);
+  color: rgb(var(--ink-rgb) / 0.42);
 }
 ::selection {
   background: var(--accent);
@@ -252,7 +268,7 @@ textarea::placeholder {
   inset: 0;
   background-image: radial-gradient(
     circle,
-    rgba(14, 14, 14, 0.14) 1px,
+    rgb(var(--ink-rgb) / 0.14) 1px,
     transparent 1.4px
   );
   background-size: 22px 22px;
@@ -330,8 +346,8 @@ footer {
   --bg: #dadee6;
   --panel-bg: rgba(241, 244, 251, 0.55);
   --text: #14161a;
-  --text-2: rgba(20, 22, 26, 0.68);
-  --text-3: rgba(20, 22, 26, 0.52);
+  --text-2: rgb(var(--ink-rgb) / 0.68);
+  --text-3: rgb(var(--ink-rgb) / 0.52);
   --on-text: #ffffff;
   --accent: #4b5563;
   --accent-text: #39414a;
@@ -343,8 +359,8 @@ footer {
     0 1px 2px rgba(16, 20, 24, 0.03), 0 10px 24px -16px rgba(16, 20, 24, 0.1);
   --panel-drop:
     0 1px 3px rgba(16, 20, 24, 0.04), 0 28px 60px -30px rgba(16, 20, 24, 0.18);
-  --hairline: rgba(20, 22, 26, 0.08);
-  --hover: rgba(20, 22, 26, 0.05);
+  --hairline: rgb(var(--ink-rgb) / 0.08);
+  --hover: rgb(var(--ink-rgb) / 0.05);
   --well: rgba(255, 255, 255, 0.5);
 
   --r-xl: 32px;
@@ -460,7 +476,7 @@ body:has(.app-shell) {
 .nav-settings {
   margin-top: auto;
 }
-.nav-exit {
+.nav-theme {
   background: var(--text);
   border-color: var(--text);
   color: var(--on-text);
@@ -638,7 +654,7 @@ main {
   padding: 9px 16px;
   border-radius: var(--pill);
   border: 1px solid var(--glass-line);
-  background: rgba(255, 255, 255, 0.55);
+  background: var(--button-fill);
   color: var(--text);
   font-size: 13.5px;
   line-height: 1.2;
@@ -650,8 +666,8 @@ main {
     color 200ms var(--ease);
 }
 .button:hover {
-  background: rgba(255, 255, 255, 0.9);
-  border-color: rgba(14, 14, 14, 0.16);
+  background: var(--button-hover);
+  border-color: rgb(var(--ink-rgb) / 0.16);
 }
 .button.primary {
   background: var(--text);
@@ -724,7 +740,7 @@ main {
 .spinner {
   width: 16px;
   height: 16px;
-  border: 2px solid rgba(14, 14, 14, 0.15);
+  border: 2px solid rgb(var(--ink-rgb) / 0.15);
   border-top-color: var(--text);
   border-radius: 50%;
   animation: spin 0.9s linear infinite;
@@ -758,7 +774,7 @@ main {
   color: var(--text);
 }
 .search-field:focus-within {
-  border-color: rgba(14, 14, 14, 0.4);
+  border-color: rgb(var(--ink-rgb) / 0.4);
 }
 
 /* ───────── Open torrent ───────── */
@@ -820,7 +836,7 @@ main {
   outline: 0;
 }
 .magnet-field:focus-within {
-  border-color: rgba(14, 14, 14, 0.4);
+  border-color: rgb(var(--ink-rgb) / 0.4);
 }
 .upload-line {
   display: flex;
@@ -978,11 +994,11 @@ main {
   appearance: none;
   border: 0;
   border-radius: 3px;
-  background: rgba(14, 14, 14, 0.1);
+  background: rgb(var(--ink-rgb) / 0.1);
   overflow: hidden;
 }
 .library-open progress::-webkit-progress-bar {
-  background: rgba(14, 14, 14, 0.1);
+  background: rgb(var(--ink-rgb) / 0.1);
 }
 .library-open progress::-webkit-progress-value {
   background: var(--accent);
@@ -1463,10 +1479,10 @@ th:first-child {
   padding: 16px 18px;
   border-radius: var(--r-md);
   background: var(--glass-fill);
-  border: 1px solid rgba(255, 255, 255, 0.95);
+  border: 1px solid var(--rim);
   box-shadow:
-    inset 0 1px 0 #fff,
-    0 12px 26px -16px rgba(55, 65, 95, 0.4);
+    var(--edge),
+    var(--lift);
 }
 .storage-summary small {
   display: block;
@@ -1498,11 +1514,11 @@ th:first-child {
   appearance: none;
   border: 0;
   border-radius: var(--pill);
-  background: rgba(14, 14, 14, 0.08);
+  background: rgb(var(--ink-rgb) / 0.08);
   overflow: hidden;
 }
 .storage-meter::-webkit-meter-bar {
-  background: rgba(14, 14, 14, 0.08);
+  background: rgb(var(--ink-rgb) / 0.08);
   border: 0;
   border-radius: var(--pill);
   height: 8px;
@@ -1625,7 +1641,7 @@ footer > span {
 }
 .login-form input:focus {
   outline: 0;
-  border-color: rgba(14, 14, 14, 0.5);
+  border-color: rgb(var(--ink-rgb) / 0.5);
 }
 .login-form .primary {
   justify-content: space-between;
@@ -1748,8 +1764,14 @@ footer > span {
     height: auto;
     clip-path: none;
   }
-  .nav-count,
-  .sidebar nav .nav-exit {
+  .nav-count {
+    display: none;
+  }
+  /* in the dock the theme switch is a compact icon at the end */
+  .sidebar nav .nav-theme {
+    flex: 0 0 46px;
+  }
+  .sidebar nav .nav-theme .nav-label {
     display: none;
   }
   .main-shell {
@@ -1987,7 +2009,7 @@ footer > span {
 :root[data-surface="dark"] .report-form textarea,
 :root[data-surface="dark"] .list-toolbar .search-field {
   --text: #0e0e0e;
-  --text-3: rgba(14, 14, 14, 0.58);
+  --text-3: rgb(var(--ink-rgb) / 0.58);
   color: var(--text-3);
 }
 :root[data-surface="dark"] .section-heading,
@@ -2149,10 +2171,10 @@ footer > span {
 .app-shell .torrent-input {
   margin-bottom: 20px;
   border-radius: var(--r-xl);
-  background: rgba(255, 255, 255, 0.28);
-  border: 1px solid rgba(255, 255, 255, 0.7);
+  background: var(--panel-fill);
+  border: 1px solid var(--rim-soft);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    var(--panel-edge),
     0 24px 48px -36px rgba(55, 65, 95, 0.35);
   -webkit-backdrop-filter: blur(18px);
   backdrop-filter: blur(18px);
@@ -2195,7 +2217,7 @@ footer > span {
   left: -26px;
   width: 24px;
   margin-top: -16px;
-  border-top: 1.5px dashed rgba(20, 22, 26, 0.3);
+  border-top: 1.5px dashed rgb(var(--ink-rgb) / 0.3);
 }
 .dash-lane + .dash-lane::after {
   content: "";
@@ -2206,7 +2228,7 @@ footer > span {
   height: 6px;
   margin-top: -19px;
   border-radius: 50%;
-  background: rgba(20, 22, 26, 0.4);
+  background: rgb(var(--ink-rgb) / 0.4);
 }
 .dash-card {
   flex: 1;
@@ -2361,11 +2383,11 @@ footer > span {
   min-height: 40px;
   padding: 8px 15px;
   border-radius: var(--pill);
-  border: 1px solid rgba(255, 255, 255, 0.95);
+  border: 1px solid var(--rim);
   background: var(--glass-fill);
   box-shadow:
-    inset 0 1px 0 #fff,
-    0 12px 26px -16px rgba(55, 65, 95, 0.4);
+    var(--edge),
+    var(--lift);
   font-size: 13px;
   font-weight: 600;
   color: var(--text);
@@ -2395,7 +2417,7 @@ footer > span {
   color: var(--text);
 }
 .hb-state strong.bad {
-  color: #a83a32;
+  color: var(--bad-ink);
 }
 .hb-state strong.wait {
   color: var(--text-2);
@@ -2414,7 +2436,7 @@ footer > span {
   flex: 1;
   height: 100%;
   border-radius: 4px;
-  background: rgba(47, 138, 89, 0.55);
+  background: var(--good-bar);
 }
 .hb-strip li.bad {
   height: 46%;
@@ -2422,7 +2444,7 @@ footer > span {
 }
 .hb-strip li.slot-idle {
   height: 18%;
-  background: rgba(20, 22, 26, 0.08);
+  background: rgb(var(--ink-rgb) / 0.08);
 }
 .hb-strip li:last-child:not(.slot-idle) {
   animation: hb-rise 260ms var(--ease);
@@ -2454,10 +2476,10 @@ footer > span {
   border-radius: 14px;
   overflow: hidden;
   background: var(--glass-fill);
-  border: 1px solid rgba(255, 255, 255, 0.95);
+  border: 1px solid var(--rim);
   box-shadow:
-    inset 0 1px 0 #fff,
-    0 12px 26px -16px rgba(55, 65, 95, 0.4);
+    var(--edge),
+    var(--lift);
 }
 .hc-bar > li {
   flex: 1 1 0;
@@ -2470,7 +2492,7 @@ footer > span {
   padding: 8px 12px;
   font-size: 13px;
   font-weight: 600;
-  color: #3f7a5a;
+  color: var(--good-ink);
   white-space: nowrap;
 }
 .hc-bar > li + li {
@@ -2498,8 +2520,8 @@ footer > span {
 }
 .hc-bar > li.bad {
   flex: 1 1 auto;
-  background: rgba(223, 94, 85, 0.13);
-  color: #a83a32;
+  background: var(--bad-wash);
+  color: var(--bad-ink);
 }
 .hc-word {
   font-weight: 500;
@@ -2585,7 +2607,7 @@ footer > span {
   backdrop-filter: none;
 }
 .app-shell .topbar > .liquid-glass {
-  background-color: rgba(217, 221, 229, 0.72);
+  background-color: var(--topbar-fill);
   box-shadow: none;
 }
 .app-shell .nav-item,
@@ -2595,15 +2617,15 @@ footer > span {
 .dash-faces,
 .app-shell .empty,
 .app-shell .magnet-field {
-  border-color: rgba(255, 255, 255, 0.95);
+  border-color: var(--rim);
   box-shadow:
-    inset 0 1px 0 #fff,
-    0 12px 26px -16px rgba(55, 65, 95, 0.4);
+    var(--edge),
+    var(--lift);
 }
 .app-shell .nav-item.active,
 .dash-card.ink,
 .dash-tile.ink,
-.nav-exit {
+.nav-theme {
   border-color: var(--text);
   box-shadow: 0 14px 28px -14px rgba(14, 16, 22, 0.55);
 }
@@ -2845,7 +2867,7 @@ footer > span {
     position: sticky;
     top: 0;
     z-index: 1;
-    background: rgba(250, 251, 253, 0.97);
+    background: var(--menu-fill);
   }
   .app-shell.fit .player-panel {
     padding: 14px;
@@ -2880,12 +2902,12 @@ footer > span {
   gap: 8px;
   min-height: 40px;
   padding: 8px 14px 8px 16px;
-  border: 1px solid rgba(255, 255, 255, 0.95);
+  border: 1px solid var(--rim);
   border-radius: var(--pill);
   background: var(--glass-fill);
   box-shadow:
-    inset 0 1px 0 #fff,
-    0 12px 26px -16px rgba(55, 65, 95, 0.4);
+    var(--edge),
+    var(--lift);
   font-size: 13px;
   font-weight: 500;
   color: var(--text);
@@ -2894,11 +2916,11 @@ footer > span {
 }
 .sort-button:hover,
 .sort-button[aria-expanded="true"] {
-  background: #fff;
+  background: var(--raised);
 }
 .sort-button:focus-visible,
 .sort-list:focus-visible {
-  outline: 2px solid rgba(20, 22, 26, 0.35);
+  outline: 2px solid rgb(var(--ink-rgb) / 0.35);
   outline-offset: 2px;
 }
 .sort-button svg {
@@ -2919,10 +2941,10 @@ footer > span {
   padding: 6px;
   list-style: none;
   border-radius: 18px;
-  background: rgba(250, 251, 253, 0.96);
-  border: 1px solid #fff;
+  background: var(--menu-fill);
+  border: 1px solid var(--rim);
   box-shadow:
-    inset 0 1px 0 #fff,
+    var(--edge),
     0 24px 48px -20px rgba(40, 48, 72, 0.4);
   -webkit-backdrop-filter: blur(20px);
   backdrop-filter: blur(20px);
@@ -2988,7 +3010,7 @@ footer > span {
   transition: background-color 200ms var(--ease);
 }
 .pager-number:hover {
-  background: rgba(255, 255, 255, 0.7);
+  background: var(--raised);
 }
 .pager-number.active {
   background: var(--text);
@@ -3105,10 +3127,10 @@ footer > span {
   padding: 4px 4px 4px 16px;
   border-radius: var(--pill);
   background: var(--glass-fill);
-  border: 1px solid rgba(255, 255, 255, 0.95);
+  border: 1px solid var(--rim);
   box-shadow:
-    inset 0 1px 0 #fff,
-    0 12px 26px -16px rgba(55, 65, 95, 0.4);
+    var(--edge),
+    var(--lift);
   font-size: 13.5px;
   animation: sort-open 160ms var(--ease);
 }
@@ -3147,4 +3169,103 @@ footer > span {
   .app-shell.fit .server-panel .privacy-note {
     padding-top: 6px;
   }
+}
+
+/* sign-out in the top-right corner, in the theme's opposite colour */
+.app-shell .topbar-exit {
+  flex: none;
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--on-text);
+  /* no white top glint or rim on a filled circle */
+  box-shadow: 0 10px 22px -12px rgba(14, 16, 22, 0.5);
+}
+.app-shell .topbar-exit:hover {
+  background: var(--text-2);
+  color: var(--on-text);
+}
+@media (max-width: 760px) {
+  .topbar-exit {
+    width: 40px;
+    height: 40px;
+  }
+}
+
+/* ───────── Dark theme (signed-in app; the login page stays light) ───────── */
+:root[data-theme="dark"]:has(.app-shell),
+:root[data-theme="dark"] body:has(.app-shell) {
+  background: #121418;
+}
+:root[data-theme="dark"] .app-shell {
+  color-scheme: dark;
+  --ink-rgb: 232 234 240;
+  --bg: #15171c;
+  --text: #e8eaf0;
+  --text-2: rgba(232, 234, 240, 0.74);
+  --text-3: rgba(232, 234, 240, 0.56);
+  --on-text: #121418;
+  --accent: #c7ccd6;
+  --accent-text: #c7ccd6;
+  --glass: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.025));
+  --glass-fill: rgba(255, 255, 255, 0.07);
+  --glass-line: transparent;
+  --glass-edge: 0 0 0 0 transparent;
+  --glass-drop: 0 14px 30px -18px rgba(0, 0, 0, 0.7);
+  --panel-drop: 0 28px 60px -30px rgba(0, 0, 0, 0.7);
+  --hairline: rgba(255, 255, 255, 0.08);
+  --hover: rgba(255, 255, 255, 0.06);
+  --well: rgba(255, 255, 255, 0.05);
+  --rim: transparent;
+  --rim-soft: transparent;
+  --edge: 0 0 0 0 transparent;
+  --lift: 0 14px 30px -18px rgba(0, 0, 0, 0.7);
+  --panel-fill: rgba(255, 255, 255, 0.045);
+  --panel-edge: 0 0 0 0 transparent;
+  --good-ink: #86cfa3;
+  --good-bar: rgba(105, 196, 141, 0.6);
+  --bad-ink: #ff9d95;
+  --bad-wash: rgba(223, 94, 85, 0.2);
+  --menu-fill: rgba(31, 34, 41, 0.98);
+  --raised: rgba(255, 255, 255, 0.12);
+  --topbar-fill: rgba(21, 23, 28, 0.78);
+  --button-fill: rgba(255, 255, 255, 0.06);
+  --button-hover: rgba(255, 255, 255, 0.12);
+}
+:root[data-theme="dark"] .app-shell::before {
+  background:
+    radial-gradient(70vw 55vh at 50% 0%, rgba(125, 151, 228, 0.1), transparent 70%),
+    radial-gradient(40vw 50vh at 0% 60%, rgba(125, 151, 228, 0.06), transparent 70%),
+    linear-gradient(180deg, #181b21 0%, #121418 100%);
+}
+:root[data-theme="dark"] .app-shell .button.primary:hover {
+  color: var(--on-text);
+}
+/* dark: the ink card turns light, so its text and icon take the dark ink */
+:root[data-theme="dark"] .app-shell .dash-card.ink p {
+  color: rgba(18, 20, 24, 0.68);
+}
+:root[data-theme="dark"] .app-shell .dash-card.ink .dash-icon {
+  background: rgba(18, 20, 24, 0.08);
+  color: var(--on-text);
+}
+/* no white glow or white rings on a dark ground */
+:root[data-theme="dark"] .app-shell .page-heading h1 {
+  text-shadow: none;
+}
+:root[data-theme="dark"] .app-shell .dash-face {
+  border-color: rgba(255, 255, 255, 0.14);
+}
+:root[data-theme="dark"] .app-shell .dash-badge {
+  border-color: #15171c;
+}
+/* dark: the glass bars lose their bent-light shine and rim, keeping a plain frost */
+:root[data-theme="dark"] .app-shell .liquid-glass {
+  backdrop-filter: blur(16px) saturate(1.2) !important;
+  -webkit-backdrop-filter: blur(16px) saturate(1.2) !important;
+  /* the specular highlight is drawn as an inline background image */
+  background-image: none !important;
+  box-shadow: none;
+}
+:root[data-theme="dark"] .app-shell .liquid-glass svg {
+  display: none;
 }

@@ -66,6 +66,17 @@ const steps: Array<[IconName, string, string]> = [
   ["folder", "Find your file", "Browse the actual torrent contents."],
   ["play", "Watch or download", "Delivered through your own server."],
 ];
+type Theme = "light" | "dark";
+const THEME_KEY = "torrently.theme";
+function initialTheme(): Theme {
+  try {
+    const saved = localStorage.getItem(THEME_KEY);
+    if (saved === "light" || saved === "dark") return saved;
+  } catch {
+    // storage blocked: fall back to the system setting
+  }
+  return matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
 function message(error: unknown) {
   return error instanceof Error
     ? error.message
@@ -106,6 +117,20 @@ function App() {
   const [session, setSessionState] = useState<Session | null>(null);
   const [booting, setBooting] = useState(true);
   const [page, setPage] = useState<Page>("open");
+  const [theme, setTheme] = useState<Theme>(initialTheme);
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
+  const toggleTheme = () =>
+    setTheme((current) => {
+      const next = current === "dark" ? "light" : "dark";
+      try {
+        localStorage.setItem(THEME_KEY, next);
+      } catch {
+        // storage blocked: the choice lasts until the page reloads
+      }
+      return next;
+    });
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [library, setLibrary] = useState<LibraryEntry[]>([]);
@@ -408,12 +433,19 @@ function App() {
             </button>
           ))}
           <button
-            className="nav-item nav-exit"
-            aria-label="Sign out"
-            title="Sign out"
-            onClick={signOut}
+            className="nav-item nav-theme"
+            aria-label={
+              theme === "dark"
+                ? "Switch to light theme"
+                : "Switch to dark theme"
+            }
+            title={theme === "dark" ? "Light theme" : "Dark theme"}
+            onClick={toggleTheme}
           >
-            <Icon name="logout" size={18} />
+            <Icon name={theme === "dark" ? "sun" : "moon"} size={18} />
+            <span className="nav-label">
+              {theme === "dark" ? "Light" : "Dark"}
+            </span>
           </button>
         </nav>
       </aside>
@@ -423,10 +455,14 @@ function App() {
           <Logo />
           <span className="topbar-right">
             <Clock />
-            <span className="private-label">
-              <span className="private-lock" />
-              Private instance
-            </span>
+            <button
+              className="round-button topbar-exit"
+              aria-label="Sign out"
+              title="Sign out"
+              onClick={signOut}
+            >
+              <Icon name="logout" size={17} />
+            </button>
           </span>
         </header>
         <main id="main-content">
