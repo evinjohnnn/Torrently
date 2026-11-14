@@ -109,7 +109,12 @@ function Clock() {
       })}
     >
       {hours}
-      <span className="clock-colon">:</span>
+      {/* Doto's own middle dot, twice, so the colon's dots match the digits' */}
+      <span className="clock-colon">
+        <span aria-hidden="true">·</span>
+        <span aria-hidden="true">·</span>
+        <span className="clock-colon-text">:</span>
+      </span>
       {minutes}
     </time>
   );
@@ -188,9 +193,11 @@ function App() {
   }, [session]);
   const checkHealth = useCallback(async () => {
     setChecking(true);
+    // a check that answers at once still shows its turn
+    const shown = new Promise((resolve) => setTimeout(resolve, 600));
     let check: HealthCheck;
     try {
-      const value = await api<Health>("/api/health");
+      const [value] = await Promise.all([api<Health>("/api/health"), shown]);
       setHealth(value);
       check = { at: Date.now(), health: value, reached: true };
     } catch (e) {
@@ -459,6 +466,14 @@ function App() {
             <span className="nav-label">
               {theme === "dark" ? "Light" : "Dark"}
             </span>
+          </button>
+          <button
+            className="nav-item nav-exit"
+            aria-label="Sign out"
+            title="Sign out"
+            onClick={signOut}
+          >
+            <Icon name="logout" size={18} />
           </button>
         </nav>
       </aside>
@@ -1704,17 +1719,14 @@ function ServerPanel({
           className="check-now"
           onClick={onCheck}
           disabled={checking}
+          data-busy={checking}
           aria-label={
             checking ? "Checking your server" : "Check your server now"
           }
         >
-          <Icon
-            name="refresh"
-            size={15}
-            style={
-              checking ? { animation: "spin 0.8s linear infinite" } : undefined
-            }
-          />
+          <span className="check-icon">
+            <Icon name="refresh" size={14} />
+          </span>
           {checking ? "Checking…" : "Check now"}
         </button>
       </header>

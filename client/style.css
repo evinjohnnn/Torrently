@@ -51,21 +51,24 @@
   --accent-glow: rgba(110, 124, 58, 0.7);
 
   --ink-rgb: 20 22 26;
+  --fill-ink: var(--text);
   --rim: rgba(255, 255, 255, 0.95);
-  --rim-soft: rgba(255, 255, 255, 0.7);
+  --rim-soft: transparent;
   --edge: inset 0 1px 0 #fff;
   --lift: 0 12px 26px -16px rgba(55, 65, 95, 0.4);
   --panel-fill: rgba(255, 255, 255, 0.28);
-  --panel-edge: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --panel-edge: 0 0 0 0 transparent;
   --good-ink: #3f7a5a;
   --good-bar: rgba(47, 138, 89, 0.55);
   --bad-ink: #a83a32;
   --bad-wash: rgba(223, 94, 85, 0.13);
   --menu-fill: rgba(250, 251, 253, 0.97);
   --raised: #fff;
-  --topbar-fill: rgba(217, 221, 229, 0.72);
+  --topbar-fill: var(--panel-fill);
   --button-fill: rgba(255, 255, 255, 0.55);
   --button-hover: rgba(255, 255, 255, 0.9);
+  --check-fill: #eceef2;
+  --check-hover: #f3f4f7;
   --glass: linear-gradient(
     180deg,
     rgba(255, 255, 255, 0.78),
@@ -377,7 +380,7 @@ footer {
 /* no paper showing past the wash while the workspace is up */
 :root:has(.app-shell),
 body:has(.app-shell) {
-  background: #d9dde5;
+  background: #dcdde1;
 }
 /* the blue tint: a fixed wash behind the whole workspace */
 .app-shell::before {
@@ -386,10 +389,12 @@ body:has(.app-shell) {
   inset: 0;
   z-index: -1;
   pointer-events: none;
+  /* neutral pale grey above, a periwinkle glow rising from the bottom centre
+     (sampled from the reference: #dcdcde top, #c8d3e6 middle, #b1bdde low) */
   background:
-    radial-gradient(70vw 55vh at 50% 0%, rgba(255, 255, 255, 0.5), transparent 70%),
-    radial-gradient(40vw 50vh at 0% 60%, rgba(196, 206, 228, 0.45), transparent 70%),
-    linear-gradient(180deg, #e2e5ec 0%, #d7dbe4 100%);
+    radial-gradient(70vw 60vh at 50% 108%, rgba(160, 178, 228, 0.75), transparent 72%),
+    radial-gradient(55vw 45vh at 42% 78%, rgba(186, 204, 234, 0.55), transparent 70%),
+    linear-gradient(180deg, #dddde0 0%, #d9dce3 45%, #cbd3e2 100%);
 }
 /* icon rail */
 .sidebar {
@@ -448,8 +453,8 @@ body:has(.app-shell) {
   transform: translateY(-1px);
 }
 .nav-item.active {
-  background: var(--text);
-  border-color: var(--text);
+  background: var(--fill-ink);
+  border-color: var(--fill-ink);
   color: var(--on-text);
 }
 .nav-label {
@@ -478,9 +483,9 @@ body:has(.app-shell) {
 .nav-settings {
   margin-top: auto;
 }
-.nav-theme {
-  background: var(--text);
-  border-color: var(--text);
+.nav-exit {
+  background: var(--fill-ink);
+  border-color: var(--fill-ink);
   color: var(--on-text);
 }
 .round-button {
@@ -498,7 +503,7 @@ body:has(.app-shell) {
   color: var(--text);
 }
 .round-button:hover {
-  background: var(--text);
+  background: var(--fill-ink);
   color: var(--on-text);
 }
 .main-shell {
@@ -527,16 +532,52 @@ body:has(.app-shell) {
   gap: 10px;
 }
 .clock {
-  font-family: var(--font-display);
-  font-weight: 500;
-  font-size: 22px;
-  letter-spacing: -0.02em;
+  font-family: var(--font-logo);
+  font-weight: 900;
+  font-size: 26px;
+  letter-spacing: 0.01em;
   font-variant-numeric: tabular-nums;
   line-height: 1;
 }
+/* the colon as a dot-matrix clock draws it: Doto's middle dot (one dot,
+   on the middle of the digits' seven dot rows) drawn twice, one row (0.1em)
+   up and one down, so the font itself renders every dot at the digits' size.
+   The ":" stays in the markup for copying; the dots are not selectable. */
 .clock-colon {
-  color: var(--accent);
-  animation: blink 2s steps(1) infinite;
+  display: inline-grid;
+  margin: 0 -0.17em;
+}
+.clock-colon > span {
+  grid-area: 1 / 1;
+  user-select: none;
+}
+.clock-colon > span:first-child {
+  transform: translateY(-0.1em);
+}
+.clock-colon > span:nth-child(2) {
+  transform: translateY(0.1em);
+}
+.clock-colon > .clock-colon-text {
+  font-size: 0;
+  user-select: text;
+}
+.clock-colon::before {
+  top: 0;
+}
+.clock-colon::after {
+  bottom: 0;
+}
+.clock-colon::before {
+  top: 0;
+}
+.clock-colon::after {
+  bottom: 0;
+}
+.clock-colon::before {
+  top: 0;
+}
+.clock-colon::after {
+  bottom: 2px;
 }
 @keyframes blink {
   50% {
@@ -596,6 +637,8 @@ main {
   box-shadow: var(--glass-edge), var(--panel-drop);
 }
 .app-shell {
+  /* filled "black" pieces carry the dark theme's blue-slate */
+  --fill-ink: #292f42;
   --blue: #7d97e4;
   --coral: #df5e55;
 }
@@ -672,8 +715,8 @@ main {
   border-color: rgb(var(--ink-rgb) / 0.16);
 }
 .button.primary {
-  background: var(--text);
-  border-color: var(--text);
+  background: var(--fill-ink);
+  border-color: var(--fill-ink);
   color: var(--on-text);
   font-weight: 600;
   padding: 11px 20px;
@@ -1117,7 +1160,7 @@ th:first-child {
   stroke: var(--accent);
 }
 .play-button:hover {
-  background: var(--text) !important;
+  background: var(--fill-ink) !important;
   color: var(--on-text);
 }
 /* a folder is one rounded button across the row */
@@ -1147,7 +1190,7 @@ th:first-child {
   color: var(--text-2);
 }
 .folder-button:hover .folder-arrow {
-  background: var(--text);
+  background: var(--fill-ink);
   color: var(--on-text);
 }
 .file-title .folder-arrow svg {
@@ -1758,7 +1801,7 @@ footer > span {
     white-space: nowrap;
   }
   .sidebar nav .nav-item.active {
-    background: var(--text);
+    background: var(--fill-ink);
   }
   .nav-label {
     position: static;
@@ -2205,8 +2248,8 @@ footer > span {
   border: 1px solid var(--glass-line);
 }
 .dash-card.ink {
-  background: var(--text);
-  border-color: var(--text);
+  background: var(--fill-ink);
+  border-color: var(--fill-ink);
   color: var(--on-text);
 }
 .dash-num {
@@ -2263,8 +2306,8 @@ footer > span {
   transform: translateY(-2px);
 }
 .dash-tile.ink {
-  background: var(--text);
-  border-color: var(--text);
+  background: var(--fill-ink);
+  border-color: var(--fill-ink);
   color: var(--on-text);
 }
 .dash-tile strong {
@@ -2339,29 +2382,54 @@ footer > span {
   display: flex;
   flex-direction: column;
 }
+/* Check now: a clear pill whose icon sits in an ink circle and turns while
+   the check runs */
 .check-now {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   min-height: 40px;
-  padding: 8px 15px;
+  padding: 4px 15px 4px 4px;
   border-radius: var(--pill);
   border: 1px solid var(--rim);
-  background: var(--glass-fill);
+  background: var(--check-fill);
   box-shadow:
     var(--edge),
     var(--lift);
   font-size: 13px;
   font-weight: 600;
   color: var(--text);
-  transition: transform 120ms var(--ease);
+  transition:
+    transform 160ms var(--ease),
+    background-color 200ms var(--ease);
+}
+.check-icon {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--fill-ink);
+  color: var(--on-text);
+}
+@media (hover: hover) and (pointer: fine) {
+  .check-now:hover:not(:disabled) {
+    background: var(--check-hover);
+  }
 }
 .check-now:active:not(:disabled) {
-  transform: scale(0.97);
+  transform: scale(0.96);
 }
-.check-now:disabled {
-  opacity: 0.65;
+/* busy, not unavailable: the generic disabled fade does not apply */
+.app-shell .check-now:disabled {
+  opacity: 1;
   cursor: default;
+}
+.check-now[data-busy="true"] {
+  color: var(--text-2);
+}
+.check-now[data-busy="true"] .check-icon svg {
+  animation: spin 0.6s linear infinite;
 }
 .hb-state {
   display: flex;
@@ -2551,16 +2619,21 @@ footer > span {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
+/* the bar sits a step lighter than the wash, with the panels' rim and lift */
 .app-shell .topbar > .liquid-glass {
   background-color: var(--topbar-fill);
-  box-shadow: none;
+  /* dressed like the panels: their fill, their frost, their lift; no shine */
+  background-image: none !important;
+  -webkit-backdrop-filter: blur(18px) !important;
+  backdrop-filter: blur(18px) !important;
+  box-shadow: 0 24px 48px -36px rgba(55, 65, 95, 0.35);
 }
 
 .app-shell .nav-item.active,
 .dash-card.ink,
 .dash-tile.ink,
-.nav-theme {
-  border-color: var(--text);
+.nav-exit {
+  border-color: var(--fill-ink);
   box-shadow: 0 14px 28px -14px rgba(14, 16, 22, 0.55);
 }
 @media (max-width: 760px) {
@@ -2944,7 +3017,7 @@ footer > span {
   background: var(--raised);
 }
 .pager-number.active {
-  background: var(--text);
+  background: var(--fill-ink);
   color: var(--on-text);
 }
 .pager-gap {
@@ -3099,8 +3172,8 @@ footer > span {
 /* sign-out in the top-right corner, in the theme's opposite colour */
 .app-shell .topbar-exit {
   flex: none;
-  background: var(--text);
-  border-color: var(--text);
+  background: var(--fill-ink);
+  border-color: var(--fill-ink);
   color: var(--on-text);
   /* no white top glint or rim on a filled circle */
   box-shadow: 0 10px 22px -12px rgba(14, 16, 22, 0.5);
@@ -3119,12 +3192,13 @@ footer > span {
 /* ───────── Dark theme (signed-in app; the login page stays light) ───────── */
 :root[data-theme="dark"]:has(.app-shell),
 :root[data-theme="dark"] body:has(.app-shell) {
-  background: #121418;
+  background: #292f42;
 }
 :root[data-theme="dark"] .app-shell {
   color-scheme: dark;
   --ink-rgb: 232 234 240;
-  --bg: #15171c;
+  --fill-ink: var(--text);
+  --bg: #292f42;
   --text: #e8eaf0;
   --text-2: rgba(232, 234, 240, 0.74);
   --text-3: rgba(232, 234, 240, 0.56);
@@ -3152,15 +3226,15 @@ footer > span {
   --bad-wash: rgba(223, 94, 85, 0.2);
   --menu-fill: rgba(31, 34, 41, 0.98);
   --raised: rgba(255, 255, 255, 0.12);
-  --topbar-fill: rgba(21, 23, 28, 0.78);
+  --topbar-fill: rgba(64, 72, 94, 0.88);
   --button-fill: rgba(255, 255, 255, 0.06);
   --button-hover: rgba(255, 255, 255, 0.12);
+  --check-fill: rgba(255, 255, 255, 0.1);
+  --check-hover: rgba(255, 255, 255, 0.16);
 }
 :root[data-theme="dark"] .app-shell::before {
-  background:
-    radial-gradient(70vw 55vh at 50% 0%, rgba(125, 151, 228, 0.1), transparent 70%),
-    radial-gradient(40vw 50vh at 0% 60%, rgba(125, 151, 228, 0.06), transparent 70%),
-    linear-gradient(180deg, #181b21 0%, #121418 100%);
+  /* one flat blue-slate ground, no glow and no gradient */
+  background: #292f42;
 }
 :root[data-theme="dark"] .app-shell .button.primary:hover {
   color: var(--on-text);
@@ -3359,4 +3433,44 @@ footer > span {
 ::view-transition-new(root) {
   animation-duration: 320ms;
   animation-timing-function: ease;
+}
+/* dark: every panel takes the top bar's colour, solid and even */
+:root[data-theme="dark"] .app-shell {
+  --panel-solid: #3d455c;
+  --topbar-fill: var(--panel-solid);
+}
+:root[data-theme="dark"]
+  .app-shell
+  :is(.dash-panel, .torrent-input, .player-panel, .library-list, .table-wrap) {
+  background: var(--panel-solid);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+/* a table's pinned header row matches the panel it sits in */
+:root[data-theme="dark"] .app-shell.fit .table-wrap th {
+  background: var(--panel-solid);
+}
+/* light: the list, table and settings panels drop their white rim too */
+.app-shell :is(.library-list, .table-wrap, .player-panel, .settings-section) {
+  border-color: transparent;
+  box-shadow: 0 24px 48px -36px rgba(55, 65, 95, 0.35);
+}
+/* sign-out: the rail's foot on desktop; on phones the dock is full, so it
+   stays in the top bar's corner */
+.app-shell .topbar-exit {
+  display: none;
+}
+@media (max-width: 760px) {
+  .app-shell .topbar-exit {
+    display: inline-flex;
+  }
+  .app-shell .sidebar nav .nav-exit {
+    display: none;
+  }
+}
+/* with sign-out in the rail, the clock gets the same inset as the logo */
+@media (min-width: 761px) {
+  .app-shell .topbar {
+    padding-right: 24px;
+  }
 }
