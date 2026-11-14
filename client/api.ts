@@ -18,6 +18,18 @@ export interface Health {
   upstream: string | boolean;
   database: string | boolean;
 }
+/** One of the signed-in user's streams or downloads in flight (GET /api/activity). */
+export interface ActivityItem {
+  id: string;
+  kind: "stream" | "download";
+  name: string;
+  torrent: string;
+  done: number;
+  total: number | null;
+  /** bytes per second, 0 when the transfer has gone quiet */
+  rate: number;
+  startedAt: string;
+}
 export interface Storage {
   total: number;
   free: number;
@@ -25,6 +37,7 @@ export interface Storage {
   limits: Record<string, string | number>;
   activeStreams: number;
   activeDownloads: number;
+  activeTranscodes?: number;
 }
 
 export class ApiError extends Error {

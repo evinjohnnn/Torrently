@@ -310,9 +310,17 @@ const storage: Storage = {
   total: 2 * 1e12,
   free: 1.38 * 1e12,
   cacheBytes: 214 * GB,
-  limits: { maxStreams: 4, maxDownloads: 2, maxTranscodes: 1 },
+  limits: {
+    streams: 4,
+    downloads: 2,
+    transcodes: 1,
+    torrents: 20,
+    cacheBytes: 300 * GB,
+    minFreeBytes: 20 * GB,
+  },
   activeStreams: 1,
-  activeDownloads: 0,
+  activeDownloads: 1,
+  activeTranscodes: 0,
 };
 
 function reply(status: number, body: unknown, delay = 120) {
@@ -348,6 +356,34 @@ async function route(method: string, path: string, body: string | null) {
   if (path === "/api/health") return ok(health);
   if (path === "/api/admin/storage") return ok(storage);
   if (path === "/api/recent") return ok(recent);
+  if (path === "/api/activity") {
+    // a download that loops every few minutes, and a steady stream
+    const total = 1.42 * GB,
+      rate = 6.2 * MB,
+      done = ((Date.now() / 1000) * rate) % total;
+    return ok([
+      {
+        id: "a1",
+        kind: "download",
+        name: "Cosmos.Laundromat.2015.1080p.mkv",
+        torrent: "Cosmos Laundromat (2015)",
+        done,
+        total,
+        rate: rate + Math.sin(Date.now() / 4000) * 0.8 * MB,
+        startedAt: day(0),
+      },
+      {
+        id: "a2",
+        kind: "stream",
+        name: "Sintel.2010.1080p.mkv",
+        torrent: "Sintel (2010)",
+        done: 412 * MB,
+        total: 1.18 * GB,
+        rate: 3.1 * MB,
+        startedAt: day(0),
+      },
+    ]);
+  }
   if (path === "/api/library" && method === "GET") return ok(library);
   if (path === "/api/library" && method === "POST") {
     if (!library.some((item) => item.resourceId === json.resourceId))

@@ -257,6 +257,24 @@ test("HLS manifests rewrite segment and URI attributes through authenticated enc
   const anonymous = await fetch(base + segment);
   assert.equal(anonymous.status, 401);
 });
+test("activity lists the user's own stream by file name, not finished downloads", async () => {
+  const r = await request("/api/activity");
+  assert.equal(r.status, 200);
+  const items = (await r.json()).data;
+  const stream = items.find((i: { kind: string }) => i.kind === "stream");
+  assert.ok(stream, JSON.stringify(items));
+  assert.equal(stream.name, "fixture.mp4");
+  assert.ok(stream.done > 0);
+  assert.doesNotMatch(
+    JSON.stringify(items),
+    /TOP_SECRET|torrent-http-proxy|token/,
+  );
+  assert.equal(
+    items.filter((i: { kind: string }) => i.kind === "download").length,
+    0,
+  );
+  assert.equal((await fetch(base + "/api/activity")).status, 401);
+});
 test("library favorite and validated playback progress persist in PostgreSQL", async () => {
   const saved = await request("/api/library", "POST", {
     resourceId,

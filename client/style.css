@@ -392,8 +392,16 @@ body:has(.app-shell) {
   /* neutral pale grey above, a periwinkle glow rising from the bottom centre
      (sampled from the reference: #dcdcde top, #c8d3e6 middle, #b1bdde low) */
   background:
-    radial-gradient(70vw 60vh at 50% 108%, rgba(160, 178, 228, 0.75), transparent 72%),
-    radial-gradient(55vw 45vh at 42% 78%, rgba(186, 204, 234, 0.55), transparent 70%),
+    radial-gradient(
+      70vw 60vh at 50% 108%,
+      rgba(160, 178, 228, 0.75),
+      transparent 72%
+    ),
+    radial-gradient(
+      55vw 45vh at 42% 78%,
+      rgba(186, 204, 234, 0.55),
+      transparent 70%
+    ),
     linear-gradient(180deg, #dddde0 0%, #d9dce3 45%, #cbd3e2 100%);
 }
 /* icon rail */
@@ -1525,9 +1533,7 @@ th:first-child {
   border-radius: var(--r-md);
   background: var(--glass-fill);
   border: 1px solid var(--rim);
-  box-shadow:
-    var(--edge),
-    var(--lift);
+  box-shadow: var(--edge), var(--lift);
 }
 .storage-summary small {
   display: block;
@@ -1857,7 +1863,7 @@ footer > span {
     gap: 12px;
     margin-bottom: 18px;
   }
-    .input-heading h2 {
+  .input-heading h2 {
     font-size: 17px;
   }
   .input-heading p {
@@ -2170,9 +2176,6 @@ footer > span {
   font-size: clamp(34px, 4vw, 52px);
 }
 
-
-
-
 .dash-panel,
 .app-shell .torrent-input {
   margin-bottom: 20px;
@@ -2201,122 +2204,6 @@ footer > span {
   font-size: 18px;
   font-weight: 600;
   letter-spacing: -0.01em;
-}
-
-/* how it works: lanes joined by dashed links */
-.dash-flow {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.3fr);
-  gap: 28px;
-}
-.dash-lane {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  min-width: 0;
-}
-.dash-lane + .dash-lane::before {
-  content: "";
-  position: absolute;
-  top: 50%;
-  left: -26px;
-  width: 24px;
-  margin-top: -16px;
-  border-top: 1.5px dashed rgb(var(--ink-rgb) / 0.3);
-}
-.dash-lane + .dash-lane::after {
-  content: "";
-  position: absolute;
-  top: 50%;
-  left: -6px;
-  width: 6px;
-  height: 6px;
-  margin-top: -19px;
-  border-radius: 50%;
-  background: rgb(var(--ink-rgb) / 0.4);
-}
-.dash-card {
-  flex: 1;
-  display: grid;
-  grid-template-columns: 1fr auto;
-  align-content: start;
-  gap: 18px 10px;
-  padding: 18px;
-  border-radius: var(--r-lg);
-  background: var(--glass-fill);
-  border: 1px solid var(--glass-line);
-}
-.dash-card.ink {
-  background: var(--fill-ink);
-  border-color: var(--fill-ink);
-  color: var(--on-text);
-}
-.dash-num {
-  font-family: var(--font-display);
-  font-size: 30px;
-  font-weight: 600;
-  letter-spacing: -0.04em;
-  line-height: 1;
-}
-.dash-icon {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  background: var(--well);
-  color: var(--text);
-}
-.dash-card p {
-  grid-column: 1 / -1;
-  margin: 0;
-  font-size: 13.5px;
-  line-height: 1.5;
-  color: var(--text-3);
-}
-.dash-card.ink p {
-  color: rgba(255, 255, 255, 0.7);
-}
-.dash-label {
-  text-align: center;
-  font-size: 14px;
-  font-weight: 500;
-}
-.dash-tiles {
-  flex: 1;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-}
-.dash-tile {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 14px;
-  border-radius: var(--r-md);
-  background: var(--glass-fill);
-  border: 1px solid var(--glass-line);
-  text-align: left;
-  transition: transform 200ms var(--ease);
-}
-.dash-tile:hover {
-  transform: translateY(-2px);
-}
-.dash-tile.ink {
-  background: var(--fill-ink);
-  border-color: var(--fill-ink);
-  color: var(--on-text);
-}
-.dash-tile strong {
-  font-size: 14px;
-  font-weight: 600;
-}
-.dash-tile small {
-  font-size: 12px;
-  opacity: 0.6;
 }
 
 /* bottom row */
@@ -2393,9 +2280,7 @@ footer > span {
   border-radius: var(--pill);
   border: 1px solid var(--rim);
   background: var(--check-fill);
-  box-shadow:
-    var(--edge),
-    var(--lift);
+  box-shadow: var(--edge), var(--lift);
   font-size: 13px;
   font-weight: 600;
   color: var(--text);
@@ -2508,9 +2393,7 @@ footer > span {
   overflow: hidden;
   background: var(--glass-fill);
   border: 1px solid var(--rim);
-  box-shadow:
-    var(--edge),
-    var(--lift);
+  box-shadow: var(--edge), var(--lift);
 }
 .hc-bar > li {
   flex: 1 1 0;
@@ -2575,19 +2458,6 @@ footer > span {
   padding-top: 12px;
 }
 @media (max-width: 1100px) {
-  .dash-flow {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  .dash-lane-wide {
-    grid-column: 1 / -1;
-  }
-  .dash-lane-wide::before,
-  .dash-lane-wide::after {
-    display: none;
-  }
-  .dash-tiles {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
   .dash-row {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -2597,18 +2467,6 @@ footer > span {
     padding: 18px 16px;
     border-radius: var(--r-lg);
   }
-  .dash-flow {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 18px;
-  }
-  .dash-lane::before,
-  .dash-lane::after {
-    display: none;
-  }
-  .dash-tiles {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
 }
 
 /* header and rail float on the wash; cards lift off the panels */
@@ -2630,8 +2488,6 @@ footer > span {
 }
 
 .app-shell .nav-item.active,
-.dash-card.ink,
-.dash-tile.ink,
 .nav-exit {
   border-color: var(--fill-ink);
   box-shadow: 0 14px 28px -14px rgba(14, 16, 22, 0.55);
@@ -2674,22 +2530,7 @@ footer > span {
   .app-shell.fit .dash-head {
     margin-bottom: 12px;
   }
-  .app-shell.fit .dash-flow {
-    gap: 24px;
-  }
-  .app-shell.fit .dash-lane {
-    gap: 8px;
-  }
-  .app-shell.fit .dash-card {
-    gap: 10px;
-    padding: 14px 16px;
-  }
-  .app-shell.fit .dash-num {
-    font-size: 26px;
-  }
-  .app-shell.fit .dash-tile {
-    padding: 11px 14px;
-  }
+
   .app-shell.fit .dash-row {
     flex: 1 1 0;
     min-height: 210px;
@@ -2743,23 +2584,7 @@ footer > span {
   .app-shell.fit .dash-head {
     margin-bottom: 10px;
   }
-  .app-shell.fit .dash-card {
-    padding: 12px 14px;
-  }
-  .app-shell.fit .dash-icon {
-    width: 32px;
-    height: 32px;
-  }
-  .app-shell.fit .dash-num {
-    font-size: 22px;
-  }
-  .app-shell.fit .dash-tiles {
-    gap: 8px;
-  }
-  .app-shell.fit .dash-tile {
-    gap: 2px;
-    padding: 9px 12px;
-  }
+
   .app-shell.fit .dash-row {
     min-height: 120px;
   }
@@ -2909,9 +2734,7 @@ footer > span {
   border: 1px solid var(--rim);
   border-radius: var(--pill);
   background: var(--glass-fill);
-  box-shadow:
-    var(--edge),
-    var(--lift);
+  box-shadow: var(--edge), var(--lift);
   font-size: 13px;
   font-weight: 500;
   color: var(--text);
@@ -3056,16 +2879,6 @@ footer > span {
 }
 /* laptop heights: room for the three recent rows */
 @media (min-width: 761px) and (min-height: 640px) and (max-height: 900px) {
-  .app-shell.fit .dash-tile {
-    gap: 0;
-    padding: 7px 12px;
-  }
-  .app-shell.fit .dash-tile small {
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
   .app-shell.fit .dash-row .dash-head {
     margin-bottom: 4px;
   }
@@ -3109,13 +2922,6 @@ footer > span {
   }
 }
 /* the shortest laptop windows: smaller poster circles, no "How it works" heading */
-@media (min-width: 761px) and (min-height: 640px) and (max-height: 740px) {
-
-
-  .app-shell.fit .dash-flow-panel > .dash-head {
-    display: none;
-  }
-}
 
 /* "Clear 12 downloads from this list?" asked in place of the button */
 .confirm-clear {
@@ -3126,9 +2932,7 @@ footer > span {
   border-radius: var(--pill);
   background: var(--glass-fill);
   border: 1px solid var(--rim);
-  box-shadow:
-    var(--edge),
-    var(--lift);
+  box-shadow: var(--edge), var(--lift);
   font-size: 13.5px;
   animation: sort-open 160ms var(--ease);
 }
@@ -3205,7 +3009,11 @@ footer > span {
   --on-text: #121418;
   --accent: #c7ccd6;
   --accent-text: #c7ccd6;
-  --glass: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.025));
+  --glass: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.05),
+    rgba(255, 255, 255, 0.025)
+  );
   --glass-fill: rgba(255, 255, 255, 0.07);
   --glass-line: transparent;
   --glass-edge: 0 0 0 0 transparent;
@@ -3239,19 +3047,14 @@ footer > span {
 :root[data-theme="dark"] .app-shell .button.primary:hover {
   color: var(--on-text);
 }
-/* dark: the ink card turns light, so its text and icon take the dark ink */
-:root[data-theme="dark"] .app-shell .dash-card.ink p {
+/* dark: the ink card turns light {
   color: rgba(18, 20, 24, 0.68);
 }
-:root[data-theme="dark"] .app-shell .dash-card.ink .dash-icon {
-  background: rgba(18, 20, 24, 0.08);
-  color: var(--on-text);
-}
+
 /* no white glow or white rings on a dark ground */
 :root[data-theme="dark"] .app-shell .page-heading h1 {
   text-shadow: none;
 }
-
 
 /* dark: the glass bars lose their bent-light shine and rim, keeping a plain frost */
 :root[data-theme="dark"] .app-shell .liquid-glass {
@@ -3312,9 +3115,7 @@ footer > span {
   min-height: 40px;
   border: 1px solid var(--rim);
   background-color: var(--glass-fill);
-  box-shadow:
-    var(--edge),
-    var(--lift);
+  box-shadow: var(--edge), var(--lift);
   color: var(--text);
   font-size: 13px;
   font-weight: 500;
@@ -3337,7 +3138,8 @@ footer > span {
    rise; anything repeated many times a minute stays instant. */
 
 /* press feedback: the control gives under the finger */
-.app-shell :is(
+.app-shell
+  :is(
     .button,
     .round-button,
     .nav-item,
@@ -3346,7 +3148,6 @@ footer > span {
     .sort-button,
     .pager-number,
     .play-button,
-    .dash-tile,
     .text-button
   ) {
   -webkit-tap-highlight-color: transparent;
@@ -3372,9 +3173,7 @@ footer > span {
   ):active:not(:disabled) {
   transform: scale(0.96);
 }
-.app-shell .dash-tile:active {
-  transform: scale(0.98);
-}
+
 /* rows and the red health third press by deepening, not shrinking */
 .app-shell :is(.folder-button, .library-open, .hc-open) {
   -webkit-tap-highlight-color: transparent;
@@ -3388,8 +3187,7 @@ footer > span {
 
 /* hover lifts only where there is a real hover */
 @media not all and (hover: hover) and (pointer: fine) {
-  .app-shell .nav-item:hover,
-  .app-shell .dash-tile:hover {
+  .app-shell .nav-item:hover {
     transform: none;
   }
 }
@@ -3473,4 +3271,277 @@ footer > span {
   .app-shell .topbar {
     padding-right: 24px;
   }
+}
+
+/* ───────── First-run hint, disk space, activity ───────── */
+
+/* three steps on one line, dismissible; only until the first torrent */
+.intro-line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 20px;
+  padding: 6px 6px 6px 18px;
+  border-radius: var(--pill);
+  background: var(--panel-fill);
+  box-shadow: 0 24px 48px -36px rgba(55, 65, 95, 0.35);
+}
+.intro-line ol {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+  font-size: 13.5px;
+  color: var(--text-2);
+}
+.intro-line li {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  counter-increment: step;
+}
+.intro-line li::before {
+  content: counter(step);
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--fill-ink);
+  color: var(--on-text);
+  font-size: 11px;
+  font-weight: 600;
+}
+.intro-line li + li::after {
+  order: -1;
+  content: "";
+  width: 14px;
+  border-top: 1.5px dashed rgb(var(--ink-rgb) / 0.3);
+}
+.intro-line .round-button {
+  margin-left: auto;
+}
+
+/* the resources row sits between the input and the bottom row */
+.res-row {
+  margin-bottom: 20px;
+}
+.res-row .dash-panel {
+  margin-bottom: 0;
+}
+.res-note {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-3);
+  font-size: 13.5px;
+}
+.res-note p {
+  margin: 0;
+}
+
+@media (max-width: 760px) {
+  .intro-line {
+    border-radius: var(--r-lg);
+    align-items: flex-start;
+  }
+}
+/* the resources row sizes to its content; the bottom row takes what is left */
+.app-shell.fit .res-row {
+  flex: none;
+  min-height: 0;
+}
+
+/* ───────── Glance: disk space and live activity ───────── */
+
+.disk-glance .dash-head,
+.active-now .dash-head {
+  margin-bottom: 6px;
+}
+.glance-big {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 48px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.045em;
+  font-variant-numeric: tabular-nums;
+}
+.glance-big small {
+  margin-left: 4px;
+  font-size: 20px;
+  letter-spacing: -0.02em;
+}
+.glance-cap {
+  margin: 6px 0 12px;
+  font-size: 13.5px;
+  color: var(--text-2);
+}
+.disk-glance.low .glance-big,
+.disk-glance.low .glance-cap {
+  color: var(--warn, #c8742a);
+}
+.glance-bar {
+  display: flex;
+  gap: 2px;
+  height: 6px;
+  border-radius: 3px;
+  background: rgb(var(--ink-rgb) / 0.08);
+  overflow: hidden;
+}
+.glance-bar span {
+  height: 100%;
+  transition: width 400ms var(--ease);
+}
+.glance-bar .torrents,
+.glance-key .torrents::before {
+  background: var(--blue);
+}
+.glance-bar .other,
+.glance-key .other::before {
+  background: var(--fill-ink);
+}
+.glance-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12.5px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.glance-key li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.glance-key li::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+/* "Live": a small pill with a breathing dot, only while something moves */
+.live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 10px;
+  border-radius: var(--pill);
+  background: rgba(63, 163, 107, 0.14);
+  color: var(--good-ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+.live-pill::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: live 1.6s ease-in-out infinite alternate;
+}
+@keyframes live {
+  to {
+    opacity: 0.3;
+  }
+}
+.active-items {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.active-items li {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+}
+.active-items li + li {
+  border-top: 1px solid var(--hairline);
+}
+.active-icon {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--fill-ink);
+  color: var(--on-text);
+}
+.active-main {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.active-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13.5px;
+  font-weight: 500;
+}
+/* progress fills by scaling, so it moves on the compositor */
+.active-progress {
+  display: block;
+  height: 5px;
+  border-radius: 3px;
+  background: rgb(var(--ink-rgb) / 0.08);
+  overflow: hidden;
+}
+.active-progress span {
+  display: block;
+  height: 100%;
+  background: var(--blue);
+  transform-origin: left;
+  transition: transform 900ms linear;
+}
+.active-meta {
+  display: grid;
+  justify-items: end;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.active-meta small {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-3);
+}
+.active-empty {
+  margin: 4px 0 0;
+  color: var(--text-3);
+  font-size: 13.5px;
+}
+
+/* Open torrent: a plain secondary until there is a link to open */
+.app-shell .magnet-field .button.secondary {
+  background: var(--check-fill);
+  border-color: var(--rim);
+  color: var(--text);
+  box-shadow:
+    var(--edge),
+    var(--lift);
+}
+
+/* the greeting steps back: a small heading, not a banner */
+.app-shell .dash-title {
+  margin-bottom: 14px;
+}
+.app-shell .dash-title h1,
+.app-shell.fit .dash-title h1 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
 }

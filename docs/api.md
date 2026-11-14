@@ -27,6 +27,7 @@ Use the HTTP-only SameSite=Strict session cookie after `POST /api/login` with JS
 | PATCH `/api/library/:itemId` | `{favorite?,progress?:{fileId,position,duration}}`; file must belong to resource and timing must be valid. |
 | DELETE `/api/library/:itemId` | Removes saved entry, retains resource access. |
 | GET `/api/recent` | Fifty most recently opened owner resources. |
+| GET `/api/activity` | The caller's own streams and downloads in flight: `{id,kind,name,torrent,done,total,rate,startedAt}`. `done` includes a resumed range's start; `rate` is a smoothed bytes/s, 0 after 3 s without data. Downloads leave when their response ends; streams when their lease lapses. Never lists other accounts' activity or engine URLs. |
 | POST `/api/abuse` | `{resourceId?,reason}`; reason 10–4000 characters, stored privately for administrator. |
 | GET `/api/admin/storage` | Actual filesystem/cache/process counters and configured admission/concurrency limits. Unknown cache is null. |
 | GET `/api/admin/reports` | Latest 100 reports, admin only. |

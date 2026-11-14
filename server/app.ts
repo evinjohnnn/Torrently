@@ -775,6 +775,10 @@ export function createApp(config: Config, db: DB) {
       throw new AppError(404, "NOT_FOUND", "Library entry not found.");
     ok(res, { success: true });
   });
+  // the signed-in user's own streams and downloads in flight
+  app.get("/api/activity", (req, res) => {
+    ok(res, media.activeFor((req as unknown as AuthRequest).user.id));
+  });
   app.get("/api/recent", async (req, res) => {
     const result = await db.query(
       'SELECT r.id,r.name,r.metadata,a.opened_at AS "openedAt" FROM resource_access a JOIN resources r ON r.id=a.resource_id WHERE a.user_id=$1 ORDER BY a.opened_at DESC LIMIT 50',

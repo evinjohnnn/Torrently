@@ -26,6 +26,7 @@ import {
   type Session,
   type Storage,
   type TorrentFile,
+  type ActivityItem,
 } from "./api";
 import { Icon, type IconName } from "./icons";
 import { AppBackdrop } from "./AppBackdrop";
@@ -62,11 +63,7 @@ const limitLabels: Record<string, string> = {
   cacheBytes: "Cache limit",
   minFreeBytes: "Reserved free space",
 };
-const steps: Array<[IconName, string, string]> = [
-  ["plus", "Add your torrent", "A magnet link or a .torrent file."],
-  ["folder", "Find your file", "Browse the actual torrent contents."],
-  ["play", "Watch or download", "Delivered through your own server."],
-];
+const INTRO_KEY = "torrently.intro.dismissed";
 type Theme = "light" | "dark";
 const THEME_KEY = "torrently.theme";
 function initialTheme(): Theme {
@@ -155,8 +152,25 @@ function App() {
   const [busyMessage, setBusyMessage] = useState("");
   const [health, setHealth] = useState<Health | null>(null);
   const [checks, setChecks] = useState<HealthCheck[]>([]);
+  const [openedCount, setOpenedCount] = useState(0);
+  const [introHidden, setIntroHidden] = useState(() => {
+    try {
+      return localStorage.getItem(INTRO_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const hideIntro = () => {
+    setIntroHidden(true);
+    try {
+      localStorage.setItem(INTRO_KEY, "1");
+    } catch {
+      // storage blocked: hidden until the page reloads
+    }
+  };
   const [checking, setChecking] = useState(false);
   const [storage, setStorage] = useState<Storage | null>(null);
+  const [activity, setActivity] = useState<ActivityItem[] | null>(null);
   const [downloads, setDownloads] = useState<DownloadItem[]>([]);
   const operation = useRef<AbortController | null>(null);
   const currentEntry = library.find(
@@ -164,7 +178,12 @@ function App() {
   );
 
   const loadLibrary = useCallback(async () => {
-    setLibrary(await api<LibraryEntry[]>("/api/library"));
+    const [saved, opened] = await Promise.all([
+      api<LibraryEntry[]>("/api/library"),
+      api<unknown[]>("/api/recent"),
+    ]);
+    setLibrary(saved);
+    setOpenedCount(opened.length);
   }, []);
   useEffect(() => {
     const cancel = new AbortController();
@@ -219,6 +238,27 @@ function App() {
     void api<Storage>("/api/admin/storage")
       .then(setStorage)
       .catch((e) => setError(message(e)));
+  }, [page, session]);
+  // the dashboard's disk and activity panels: administrators only, quietly
+  useEffect(() => {
+    if (page !== "open" || !session) return;
+    const update = () =>
+      void api<ActivityItem[]>("/api/activity")
+        .then(setActivity)
+        .catch(() => {});
+    update();
+    const timer = setInterval(update, 3000);
+    return () => clearInterval(timer);
+  }, [page, session]);
+  useEffect(() => {
+    if (page !== "open" || !session?.user.admin) return;
+    const update = () =>
+      void api<Storage>("/api/admin/storage")
+        .then(setStorage)
+        .catch(() => {});
+    update();
+    const timer = setInterval(update, 30000);
+    return () => clearInterval(timer);
   }, [page, session]);
   useEffect(() => () => operation.current?.abort(), []);
   useEffect(() => {
@@ -428,7 +468,6 @@ function App() {
       setResource(null);
       setSelected(null);
     });
-  const favorites = library.filter((item) => item.favorite);
 
   return (
     <div
@@ -537,58 +576,29 @@ function App() {
                 </div>
               </div>
               <TorrentInput busy={busy} onSubmit={submit} />
-              <section
-                className="dash-panel dash-flow-panel"
-                aria-labelledby="flow-title"
-              >
-                <header className="dash-head">
-                  <h2 id="flow-title">How it works</h2>
-                </header>
-                <div className="dash-flow">
-                  {steps.map(([icon, title, text], i) => (
-                    <div className="dash-lane" key={title}>
-                      <div className={`dash-card ${i === 0 ? "ink" : ""}`}>
-                        <span className="dash-num">0{i + 1}</span>
-                        <span className="dash-icon">
-                          <Icon name={icon} size={18} />
-                        </span>
-                        <p>{text}</p>
-                      </div>
-                      <strong className="dash-label">{title}</strong>
-                    </div>
-                  ))}
-                  <div className="dash-lane dash-lane-wide">
-                    <div className="dash-tiles">
-                      {(
-                        [
-                          ["library", "Library", `${library.length} saved`],
-                          [
-                            "favorites",
-                            "Favorites",
-                            `${favorites.length} starred`,
-                          ],
-                          [
-                            "downloads",
-                            "Downloads",
-                            `${downloads.length} this session`,
-                          ],
-                          ["settings", "Settings", "Server and storage"],
-                        ] as Array<[Page, string, string]>
-                      ).map(([id, title, detail], i) => (
-                        <button
-                          key={id}
-                          className={`dash-tile ${i === 0 ? "ink" : ""}`}
-                          onClick={() => navigate(id)}
-                        >
-                          <strong>{title}</strong>
-                          <small>{detail}</small>
-                        </button>
-                      ))}
-                    </div>
-                    <strong className="dash-label">Shortcuts</strong>
-                  </div>
+              {/* a first-run hint, gone once a torrent has been added */}
+              {!introHidden && library.length === 0 && openedCount === 0 && (
+                <div className="intro-line" role="note">
+                  <ol>
+                    <li>Add a torrent</li>
+                    <li>Pick a file</li>
+                    <li>Watch or download it through your server</li>
+                  </ol>
+                  <button
+                    className="round-button small"
+                    aria-label="Dismiss these steps"
+                    title="Dismiss"
+                    onClick={hideIntro}
+                  >
+                    <Icon name="close" size={14} />
+                  </button>
                 </div>
-              </section>
+              )}
+              <ServerResources
+                storage={storage}
+                admin={session.user.admin}
+                activity={activity}
+              />
               <div className="dash-row">
                 <section className="dash-panel" aria-labelledby="recent-title">
                   <header className="dash-head">
@@ -1044,9 +1054,9 @@ function TorrentInput({
             disabled={busy}
           />
           <button
-            className="button primary"
+            className={`button ${magnet.trim() ? "primary" : "secondary"}`}
             type="submit"
-            disabled={busy || !magnet.trim()}
+            disabled={busy}
           >
             Open torrent
             <Icon name="arrow" size={18} />
@@ -1587,6 +1597,163 @@ function DownloadsList({
     </>
   );
 }
+// ── Disk space and what the server is doing right now ──
+/** Disk figures to two decimals where a rounding would hide gigabytes. */
+function preciseBytes(value: number) {
+  if (value >= 1e12)
+    return `${(value / 1e12).toFixed(value >= 1e13 ? 1 : 2).replace(/\.?0+$/, "")} TB`;
+  return bytes(value);
+}
+/** "40 s left", "12 min left", "1 h 5 min left" */
+function timeLeft(seconds: number) {
+  if (!Number.isFinite(seconds) || seconds <= 0) return "";
+  if (seconds < 60) return `${Math.ceil(seconds)} s left`;
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes} min left`;
+  return `${Math.floor(minutes / 60)} h ${minutes % 60} min left`;
+}
+function ServerResources({
+  storage,
+  admin,
+  activity,
+}: {
+  storage: Storage | null;
+  admin: boolean;
+  activity: ActivityItem[] | null;
+}) {
+  return (
+    <div className="dash-row res-row">
+      {admin ? (
+        <DiskGlance storage={storage} />
+      ) : (
+        <section className="dash-panel res-note" aria-label="Disk space">
+          <Icon name="server" size={17} />
+          <p>Disk space is visible to the server's administrator.</p>
+        </section>
+      )}
+      <ActiveNow items={activity} />
+    </div>
+  );
+}
+function DiskGlance({ storage }: { storage: Storage | null }) {
+  if (!storage)
+    return (
+      <section className="dash-panel disk-glance" aria-labelledby="disk-title">
+        <header className="dash-head">
+          <h2 id="disk-title">Disk space</h2>
+        </header>
+        <p className="muted">Reading disk space…</p>
+      </section>
+    );
+  const used = Math.max(0, storage.total - storage.free);
+  const torrents = Math.min(storage.cacheBytes ?? 0, used);
+  const pct = (n: number) => `${(n / (storage.total || 1)) * 100}%`;
+  const [value, unit] = preciseBytes(storage.free).split(" ");
+  const reserve = storage.limits?.minFreeBytes;
+  const low =
+    typeof reserve === "number" && storage.free < Math.max(reserve * 5, 100e9);
+  return (
+    <section
+      className={`dash-panel disk-glance ${low ? "low" : ""}`}
+      aria-labelledby="disk-title"
+    >
+      <header className="dash-head">
+        <h2 id="disk-title">Disk space</h2>
+      </header>
+      <p className="glance-big">
+        {value}
+        <small>{unit}</small>
+      </p>
+      <p className="glance-cap">
+        available of {preciseBytes(storage.total)}
+        {low && typeof reserve === "number" && (
+          <> · new torrents need {bytes(reserve)} free</>
+        )}
+      </p>
+      <div
+        className="glance-bar"
+        role="img"
+        aria-label={`${bytes(torrents)} torrents, ${bytes(used - torrents)} other files, ${preciseBytes(storage.free)} free`}
+      >
+        <span className="torrents" style={{ width: pct(torrents) }} />
+        <span className="other" style={{ width: pct(used - torrents) }} />
+      </div>
+      <ul className="glance-key">
+        <li className="torrents">Torrents {bytes(torrents)}</li>
+        <li className="other">Other {bytes(used - torrents)}</li>
+      </ul>
+    </section>
+  );
+}
+function ActiveNow({ items }: { items: ActivityItem[] | null }) {
+  const shown = (items ?? []).slice(0, 3);
+  return (
+    <section className="dash-panel active-now" aria-labelledby="active-title">
+      <header className="dash-head">
+        <h2 id="active-title">Active now</h2>
+        {shown.length > 0 && <span className="live-pill">Live</span>}
+      </header>
+      {shown.length ? (
+        <ul className="active-items">
+          {shown.map((item) => {
+            const progress =
+              item.kind === "download" && item.total
+                ? Math.min(1, item.done / item.total)
+                : null;
+            const left =
+              progress !== null && item.rate > 0 && item.total
+                ? timeLeft((item.total - item.done) / item.rate)
+                : "";
+            return (
+              <li key={item.id}>
+                <span className="active-icon" aria-hidden="true">
+                  <Icon
+                    name={item.kind === "download" ? "download" : "play"}
+                    size={15}
+                  />
+                </span>
+                <span className="active-main">
+                  <span className="active-name" title={item.name}>
+                    {item.name}
+                  </span>
+                  {progress !== null && (
+                    <span
+                      className="active-progress"
+                      role="progressbar"
+                      aria-label={`${item.name} downloaded`}
+                      aria-valuenow={Math.round(progress * 100)}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                    >
+                      <span style={{ transform: `scaleX(${progress})` }} />
+                    </span>
+                  )}
+                </span>
+                <span className="active-meta">
+                  <span>
+                    {item.rate > 0 ? `${bytes(item.rate)}/s` : "Waiting"}
+                  </span>
+                  <small>
+                    {progress !== null
+                      ? left || `${Math.round(progress * 100)}%`
+                      : "Streaming"}
+                  </small>
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <p className="active-empty">
+          {items === null
+            ? "Checking…"
+            : "Nothing is downloading or streaming right now."}
+        </p>
+      )}
+    </section>
+  );
+}
+
 // ── Your server: the last few health checks, then what each part is doing ──
 interface HealthCheck {
   at: number;

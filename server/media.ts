@@ -37,12 +37,59 @@ export class Capacity {
   release(key: string) {
     this.leases.delete(key);
   }
+  has(key: string) {
+    this.prune();
+    return this.leases.has(key);
+  }
+}
+
+/** One stream or download in flight, as its owner sees it. */
+interface Activity {
+  userId: string;
+  kind: "stream" | "download";
+  name: string;
+  torrent: string;
+  /** bytes before this request's range, so a resumed download shows its true progress */
+  offset: number;
+  sent: number;
+  total: number | null;
+  startedAt: number;
+  lastAt: number;
+  rate: number;
+  windowStart: number;
+  windowBytes: number;
+}
+export interface ActivityItem {
+  id: string;
+  kind: "stream" | "download";
+  name: string;
+  torrent: string;
+  done: number;
+  total: number | null;
+  rate: number;
+  startedAt: string;
+}
+/** The file a ticket points at, from its engine path; the torrent's name otherwise. */
+function fileLabel(url: string, fallback: string) {
+  try {
+    const parts = new URL(url, "http://engine").pathname
+      .split("/")
+      // the engine marks derived streams with a suffix: "film.mkv~vod"
+      .map((part) => decodeURIComponent(part).replace(/~[^/]*$/, ""));
+    const file = [...parts]
+      .reverse()
+      .find((p) => /\.[a-z0-9]{2,5}$/i.test(p) && !/\.(m3u8|ts|vtt)$/i.test(p));
+    return file ?? fallback;
+  } catch {
+    return fallback;
+  }
 }
 export class Media {
   private key: Buffer;
   readonly capacity: Capacity;
   private bytes = 0;
   private controllers = new Map<string, Set<AbortController>>();
+  private activity = new Map<string, Activity>();
   constructor(
     private db: DB,
     private engine: Webtor,
@@ -58,6 +105,29 @@ export class Media {
   }
   get egressBytes() {
     return this.bytes;
+  }
+  activeFor(userId: string): ActivityItem[] {
+    const now = Date.now();
+    const items: ActivityItem[] = [];
+    for (const [key, a] of this.activity) {
+      if (!this.capacity.has(key)) {
+        this.activity.delete(key);
+        continue;
+      }
+      if (a.userId !== userId) continue;
+      items.push({
+        id: createHash("sha256").update(key).digest("hex").slice(0, 16),
+        kind: a.kind,
+        name: a.name,
+        torrent: a.torrent,
+        done: a.offset + a.sent,
+        total: a.total,
+        // a transfer that has gone quiet is not moving, whatever its last rate
+        rate: now - a.lastAt > 3000 ? 0 : Math.round(a.rate),
+        startedAt: new Date(a.startedAt).toISOString(),
+      });
+    }
+    return items.sort((x, y) => x.startedAt.localeCompare(y.startedAt));
   }
   private seal(url: string) {
     const iv = randomBytes(12),
@@ -135,8 +205,9 @@ export class Media {
       url: string;
       type: string;
       resource_id: string;
+      resource_name: string;
     }>(
-      `SELECT t.url,t.type,t.resource_id FROM media_tickets t JOIN resource_access a ON a.resource_id=t.resource_id AND a.user_id=t.user_id WHERE t.id=$1 AND t.user_id=$2 AND t.expires_at>now()`,
+      `SELECT t.url,t.type,t.resource_id,r.name AS resource_name FROM media_tickets t JOIN resource_access a ON a.resource_id=t.resource_id AND a.user_id=t.user_id JOIN resources r ON r.id=t.resource_id WHERE t.id=$1 AND t.user_id=$2 AND t.expires_at>now()`,
       [ticketId, user.id],
     );
     const ticket = record.rows[0];
@@ -158,6 +229,28 @@ export class Media {
     if (ticket.type !== "subtitle") this.capacity.acquire(lease, kind);
     if (ticket.type === "transcode")
       this.capacity.acquire(`transcode:${ticketId}`, "transcode");
+    let act: Activity | undefined;
+    if (ticket.type !== "subtitle") {
+      act = this.activity.get(lease);
+      if (!act) {
+        const now = Date.now();
+        act = {
+          userId: user.id,
+          kind,
+          name: fileLabel(ticket.url, ticket.resource_name),
+          torrent: ticket.resource_name,
+          offset: 0,
+          sent: 0,
+          total: null,
+          startedAt: now,
+          lastAt: now,
+          rate: 0,
+          windowStart: now,
+          windowBytes: 0,
+        };
+        this.activity.set(lease, act);
+      }
+    }
     const controller = new AbortController();
     const active = this.controllers.get(ticketId) ?? new Set<AbortController>();
     active.add(controller);
@@ -205,6 +298,16 @@ export class Media {
           "MEDIA_UNAVAILABLE",
           "Media is not ready. Check peers or retry playback.",
         );
+      }
+      if (act) {
+        const range = /bytes (\d+)-\d+\/(\d+)/.exec(
+          upstream.headers.get("content-range") ?? "",
+        );
+        const length = Number(upstream.headers.get("content-length"));
+        if (range) {
+          if (act.kind === "download") act.offset = Number(range[1]);
+          act.total = Number(range[2]);
+        } else if (upstream.status === 200 && length > 0) act.total = length;
       }
       clearTimeout(deadline);
       idle = setTimeout(() => controller.abort(), 120000);
@@ -321,6 +424,19 @@ export class Media {
             try {
               resetIdle();
               this.bytes += chunk.length;
+              if (act) {
+                const now = Date.now();
+                act.sent += chunk.length;
+                act.windowBytes += chunk.length;
+                act.lastAt = now;
+                if (now - act.windowStart >= 1000) {
+                  const rate =
+                    (act.windowBytes * 1000) / (now - act.windowStart);
+                  act.rate = act.rate ? act.rate * 0.6 + rate * 0.4 : rate;
+                  act.windowStart = now;
+                  act.windowBytes = 0;
+                }
+              }
               callback(null, chunk);
             } catch (error) {
               callback(error as Error);
@@ -350,7 +466,10 @@ export class Media {
       active.delete(controller);
       if (!active.size) this.controllers.delete(ticketId);
       res.off("close", onClose);
-      if (kind === "download") this.capacity.release(lease);
+      if (kind === "download") {
+        this.capacity.release(lease);
+        this.activity.delete(lease);
+      }
     }
   }
 }
