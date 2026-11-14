@@ -2,6 +2,10 @@
 // be previewed without a server. The titles are Blender Foundation open
 // movies, freely shareable under Creative Commons.
 import type { Health, LibraryEntry, Resource, Session, Storage } from "../api";
+// a 20-second test pattern with a tone, generated with ffmpeg, so Play has
+// something real to stream in the preview
+import sampleVideo from "./sample.mp4?url";
+import sampleZip from "./sample.zip?url";
 
 const GB = 1e9,
   MB = 1e6;
@@ -239,6 +243,63 @@ let library: LibraryEntry[] = [
     progress: null,
   })),
 ];
+// A pasted magnet resolves the way the real server would, after a few
+// seconds: the same hash opens the same torrent, and its name comes from the
+// link's dn= when there is one.
+function resolveMagnet(magnet: string): Resource | null {
+  let params: URLSearchParams;
+  try {
+    params = new URL(magnet).searchParams;
+  } catch {
+    return null;
+  }
+  const hash = /btih:([a-z0-9]+)/i
+    .exec(params.get("xt") ?? "")?.[1]
+    ?.toLowerCase();
+  if (!hash) return null;
+  const known = resources.find((item) => item.id === hash);
+  if (known) return known;
+  const name = params.get("dn")?.trim() || `Torrent ${hash.slice(0, 8)}`;
+  const files: Resource["files"] = [
+    {
+      id: "1",
+      path: `${name}/${name}.1080p.mkv`,
+      name: `${name}.1080p.mkv`,
+      size: 1.42 * GB,
+      kind: "video",
+    },
+    {
+      id: "2",
+      path: `${name}/${name}.en.srt`,
+      name: `${name}.en.srt`,
+      size: 41e3,
+      kind: "subtitle",
+    },
+    {
+      id: "3",
+      path: `${name}/Sample/${name}.sample.mkv`,
+      name: `${name}.sample.mkv`,
+      size: 38 * MB,
+      kind: "video",
+    },
+    {
+      id: "4",
+      path: `${name}/README.txt`,
+      name: "README.txt",
+      size: 2e3,
+      kind: "file",
+    },
+  ];
+  const resource = {
+    id: hash,
+    name,
+    size: files.reduce((sum, f) => sum + f.size, 0),
+    files,
+  };
+  resources.push(resource);
+  return resource;
+}
+
 const recent = resources.map((item, i) => ({
   id: item.id,
   name: item.name,
@@ -313,8 +374,31 @@ async function route(method: string, path: string, body: string | null) {
       );
     return ok({});
   }
-  if (path === "/api/torrents" && method === "POST")
-    return ok(resources[0], 900);
+  if (path === "/api/torrents" && method === "POST") {
+    // an uploaded .torrent arrives as binary; a magnet arrives as JSON
+    const resource = json.magnet
+      ? resolveMagnet(json.magnet)
+      : resolveMagnet(
+          `magnet:?xt=urn:btih:${Date.now().toString(16).padStart(40, "0")}&dn=Uploaded torrent`,
+        );
+    if (!resource)
+      return fail(
+        422,
+        "That magnet link has no torrent hash. Copy the full link and try again.",
+      );
+    recent.unshift({
+      id: resource.id,
+      name: resource.name,
+      openedAt: new Date().toISOString(),
+    });
+    return ok(resource, 2800);
+  }
+  if (/^\/api\/torrents\/[^/]+\/files\/[^/]+\/playback$/.test(path))
+    return ok(
+      { type: "direct", url: sampleVideo, subtitles: [], audioTracks: [] },
+      700,
+    );
+  if (path.startsWith("/api/playback/")) return ok({});
   const torrent = path.match(/^\/api\/torrents\/([^/]+)$/);
   if (torrent) {
     if (method === "DELETE") return ok({});
@@ -349,3 +433,21 @@ window.fetch = async (input, init) => {
     typeof init?.body === "string" ? init.body : null,
   );
 };
+
+// Downloads are plain links, not fetches, so they skip the handler above.
+// Point them at the sample files instead: the test video for any single
+// file, a small archive for "Download ZIP". This covers the app's own
+// programmatic downloads and the Retry links on the Downloads page.
+document.addEventListener(
+  "click",
+  (event) => {
+    const link = (event.target as Element | null)?.closest?.("a[download]");
+    if (!(link instanceof HTMLAnchorElement)) return;
+    const path = new URL(link.href, location.href).pathname;
+    if (/\/api\/torrents\/[^/]+\/files\/[^/]+\/download$/.test(path))
+      link.href = sampleVideo;
+    else if (/\/api\/torrents\/[^/]+\/archive$/.test(path))
+      link.href = sampleZip;
+  },
+  true,
+);

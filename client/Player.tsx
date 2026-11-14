@@ -593,7 +593,7 @@ export function Player({
         <a
           className="button quiet"
           href={fileUrl(resource.id, file.id)}
-          download
+          download={file.name}
         >
           <Icon name="download" size={16} />
           Original

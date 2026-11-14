@@ -414,7 +414,10 @@ function App() {
   const favorites = library.filter((item) => item.favorite);
 
   return (
-    <div className="app-shell fit">
+    <div
+      // a playing video gets the page to itself: the page scrolls normally
+      className={`app-shell ${page === "resource" && selected ? "" : "fit"}`}
+    >
       <aside className="sidebar">
         <nav aria-label="Main navigation">
           <LiquidGlass className="dock-glass" bezel={14} refraction={14} />
@@ -506,37 +509,7 @@ function App() {
               <div className="dash-title">
                 <div className="page-heading">
                   <h1>Make yourself at home.</h1>
-                  <p>Open a torrent. Pick a file. Press play.</p>
                 </div>
-                {library.length > 0 && (
-                  <ul className="dash-faces" aria-label="Your library">
-                    {library.slice(0, 6).map((entry) => {
-                      const done = entry.progress?.duration
-                        ? Math.round(
-                            (entry.progress.position /
-                              entry.progress.duration) *
-                              100,
-                          )
-                        : null;
-                      return (
-                        <li key={entry.id}>
-                          <button
-                            aria-label={`Resume ${entry.name}`}
-                            title={entry.name}
-                            onClick={() => openResource(entry.resourceId)}
-                          >
-                            <span className="dash-face">
-                              {entry.name.slice(0, 1).toUpperCase()}
-                            </span>
-                            {done !== null && (
-                              <span className="dash-badge">{done}</span>
-                            )}
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
               </div>
               <TorrentInput busy={busy} onSubmit={submit} />
               <section
@@ -637,7 +610,7 @@ function App() {
                                   <a
                                     className="round-button"
                                     href={item.url}
-                                    download
+                                    download={item.name}
                                     aria-label={`Download ${item.name} again`}
                                     title="Download again"
                                   >
@@ -1174,7 +1147,8 @@ function usePages<T>(items: T[], rowHeight: number) {
     const el = box.current;
     if (!el) return;
     const fit = () => {
-      if (!matchMedia(FITS_SCREEN).matches) return setPerPage(10);
+      if (!matchMedia(FITS_SCREEN).matches || !el.closest(".fit"))
+        return setPerPage(10);
       // the panel's own padding and a table's header row are not rows
       const head =
         el.querySelector("thead")?.getBoundingClientRect().height ?? 0;
@@ -1559,7 +1533,11 @@ function DownloadsList({
                   </td>
                   <td className="muted">{requestedAt(item.at)}</td>
                   <td>
-                    <a className="button quiet" href={item.url} download>
+                    <a
+                      className="button quiet"
+                      href={item.url}
+                      download={item.name}
+                    >
                       <Icon name="download" size={16} />
                       Retry
                     </a>
@@ -1765,23 +1743,23 @@ function ServerPanel({
         <span>now</span>
       </div>
       {/* one bar, three thirds; a failing third widens and carries its fix */}
+      {/* three equal thirds; a failing third turns red and opens connection details */}
       <ul className="hc-bar" aria-label="Health checks">
         {cells.map(([name, tone, word]) => (
           <li key={name} className={tone} title={`${name}: ${word}`}>
-            <span className="hc-name">{shortNames[name] ?? name}</span>
             {tone === "bad" ? (
-              <>
-                <span className="hc-word">{word}</span>
-                <button
-                  className="hc-fix"
-                  onClick={onDetails}
-                  aria-label={`Fix ${name.toLowerCase()}: open connection details`}
-                >
-                  Fix <Icon name="arrow" size={13} />
-                </button>
-              </>
+              <button
+                className="hc-open"
+                onClick={onDetails}
+                aria-label={`${name}: ${word}. Open connection details`}
+              >
+                {shortNames[name] ?? name}
+              </button>
             ) : (
-              <span className="sr-only">: {word}</span>
+              <>
+                <span className="hc-name">{shortNames[name] ?? name}</span>
+                <span className="sr-only">: {word}</span>
+              </>
             )}
           </li>
         ))}
