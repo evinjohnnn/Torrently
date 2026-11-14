@@ -7,6 +7,24 @@ const GB = 1e9,
   MB = 1e6;
 const day = (n: number) => new Date(Date.now() - n * 864e5).toISOString();
 
+// fifteen Blender Studio open movies, each with English subtitles: 30 files
+const collection: Array<[string, number]> = [
+  ["Elephants.Dream.2006", 815],
+  ["Big.Buck.Bunny.2008", 263],
+  ["Sintel.2010", 1180],
+  ["Tears.of.Steel.2012", 568],
+  ["Caminandes.Llama.Drama.2013", 92],
+  ["Caminandes.Gran.Dillama.2013", 118],
+  ["Cosmos.Laundromat.2015", 1420],
+  ["Glass.Half.2015", 164],
+  ["Caminandes.Llamigos.2016", 141],
+  ["Agent.327.2017", 410],
+  ["The.Daily.Dweebs.2017", 96],
+  ["Hero.2018", 238],
+  ["Spring.2019", 512],
+  ["Coffee.Run.2020", 187],
+  ["Sprite.Fright.2021", 1030],
+];
 const resources: Resource[] = [
   {
     id: "08ada5a7a6183aae1e09d831df6748d566095a10",
@@ -106,7 +124,73 @@ const resources: Resource[] = [
       },
     ],
   },
+  {
+    id: "5c3f1e0b8a7d4e2f9b6a1c0d3e5f7a9b2c4d6e8f",
+    name: "Blender Studio Open Movies",
+    size: collection.reduce((sum, [, mb]) => sum + mb * MB, 0),
+    files: collection.flatMap(([title, mb], i) => [
+      {
+        id: `${i * 2 + 1}`,
+        path: `Blender.Studio.Open.Movies/${title}.1080p.mkv`,
+        name: `${title}.1080p.mkv`,
+        size: mb * MB,
+        kind: "video" as const,
+      },
+      {
+        id: `${i * 2 + 2}`,
+        path: `Blender.Studio.Open.Movies/${title}.en.srt`,
+        name: `${title}.en.srt`,
+        size: 2.4e3,
+        kind: "subtitle" as const,
+      },
+    ]),
+  },
 ];
+
+const known = ["Big.Buck.Bunny.2008", "Sintel.2010", "Tears.of.Steel.2012"];
+const title = (dotted: string) =>
+  dotted.replace(/\.(\d{4})$/, " ($1)").replace(/\./g, " ");
+const hash = (n: number) => n.toString(16).padStart(40, "a");
+const films = [
+  ...collection.filter(([name]) => !known.includes(name)),
+  ["Charge.2022", 640],
+  ["Wing.It.2023", 210],
+] as Array<[string, number]>;
+resources.push(
+  ...films.map(([name, mb], i) => ({
+    id: hash(1000 + i),
+    name: title(name),
+    size: mb * MB + 2.4e3,
+    files: [
+      {
+        id: "1",
+        path: `${name}.1080p.mkv`,
+        name: `${name}.1080p.mkv`,
+        size: mb * MB,
+        kind: "video" as const,
+      },
+      {
+        id: "2",
+        path: `${name}.en.srt`,
+        name: `${name}.en.srt`,
+        size: 2.4e3,
+        kind: "subtitle" as const,
+      },
+    ],
+  })),
+  ...films.slice(0, 12).map(([name], i) => ({
+    id: hash(2000 + i),
+    name: `${title(name)} Soundtrack`,
+    size: 8 * 38 * MB,
+    files: Array.from({ length: 8 }, (_, t) => ({
+      id: `${t + 1}`,
+      path: `${name}.OST/${String(t + 1).padStart(2, "0")}.flac`,
+      name: `${String(t + 1).padStart(2, "0")}.flac`,
+      size: 38 * MB,
+      kind: "audio" as const,
+    })),
+  })),
+);
 
 let signedIn = new URLSearchParams(location.search).get("signedout") !== "1";
 const session: Session = {
@@ -138,6 +222,22 @@ let library: LibraryEntry[] = [
     updatedAt: day(9),
     progress: { fileId: "1", position: 402, duration: 734 },
   },
+  {
+    id: "l4",
+    resourceId: resources[3].id,
+    name: resources[3].name,
+    favorite: true,
+    updatedAt: day(12),
+    progress: null,
+  },
+  ...resources.slice(4).map((item, i) => ({
+    id: `l${i + 5}`,
+    resourceId: item.id,
+    name: item.name,
+    favorite: i % 4 === 0,
+    updatedAt: day(13 + i),
+    progress: null,
+  })),
 ];
 const recent = resources.map((item, i) => ({
   id: item.id,

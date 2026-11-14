@@ -4,9 +4,12 @@ import {
   lazy,
   useCallback,
   useEffect,
+  useId,
+  useLayoutEffect,
   useRef,
   useState,
   type FormEvent,
+  type KeyboardEvent,
 } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -39,16 +42,29 @@ import "./style.css";
 
 type Page =
   "open" | "library" | "favorites" | "downloads" | "settings" | "resource";
-interface Recent {
-  id: string;
-  name: string;
-  openedAt: string;
-}
 const sections: Array<{ id: Page; label: string; icon: IconName }> = [
   { id: "open", label: "Open torrent", icon: "plus" },
   { id: "library", label: "Library", icon: "library" },
   { id: "favorites", label: "Favorites", icon: "star" },
   { id: "downloads", label: "Downloads", icon: "download" },
+];
+const settingsSection = {
+  id: "settings" as Page,
+  label: "Settings",
+  icon: "settings" as IconName,
+};
+const limitLabels: Record<string, string> = {
+  streams: "Stream limit",
+  downloads: "Download limit",
+  transcodes: "Transcode limit",
+  torrents: "Torrent limit",
+  cacheBytes: "Cache limit",
+  minFreeBytes: "Reserved free space",
+};
+const steps: Array<[IconName, string, string]> = [
+  ["plus", "Add your torrent", "A magnet link or a .torrent file."],
+  ["folder", "Find your file", "Browse the actual torrent contents."],
+  ["play", "Watch or download", "Delivered through your own server."],
 ];
 function message(error: unknown) {
   return error instanceof Error
@@ -93,28 +109,22 @@ function App() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [library, setLibrary] = useState<LibraryEntry[]>([]);
-  const [recent, setRecent] = useState<Recent[]>([]);
   const [resource, setResource] = useState<Resource | null>(null);
   const [selected, setSelected] = useState<TorrentFile | null>(null);
   const [busy, setBusy] = useState(false);
   const [busyMessage, setBusyMessage] = useState("");
   const [health, setHealth] = useState<Health | null>(null);
+  const [checks, setChecks] = useState<HealthCheck[]>([]);
+  const [checking, setChecking] = useState(false);
   const [storage, setStorage] = useState<Storage | null>(null);
-  const [downloads, setDownloads] = useState<
-    Array<{ id: string; name: string; url: string; at: string }>
-  >([]);
+  const [downloads, setDownloads] = useState<DownloadItem[]>([]);
   const operation = useRef<AbortController | null>(null);
   const currentEntry = library.find(
     (entry) => entry.resourceId === resource?.id,
   );
 
   const loadLibrary = useCallback(async () => {
-    const [saved, opened] = await Promise.all([
-      api<LibraryEntry[]>("/api/library"),
-      api<Recent[]>("/api/recent"),
-    ]);
-    setLibrary(saved);
-    setRecent(opened);
+    setLibrary(await api<LibraryEntry[]>("/api/library"));
   }, []);
   useEffect(() => {
     const cancel = new AbortController();
@@ -139,15 +149,29 @@ function App() {
     if (session) void loadLibrary().catch((e) => setError(message(e)));
   }, [session, loadLibrary]);
   useEffect(() => {
-    if (!session) return;
-    const update = () =>
-      void api<Health>("/api/health")
-        .then(setHealth)
-        .catch(() => setHealth(null));
-    update();
-    const timer = setInterval(update, 30000);
-    return () => clearInterval(timer);
+    setDownloads(session ? loadDownloads(session.user.id) : []);
   }, [session]);
+  const checkHealth = useCallback(async () => {
+    setChecking(true);
+    let check: HealthCheck;
+    try {
+      const value = await api<Health>("/api/health");
+      setHealth(value);
+      check = { at: Date.now(), health: value, reached: true };
+    } catch (e) {
+      setHealth(null);
+      // an ApiError means the server answered, just not well
+      check = { at: Date.now(), health: null, reached: e instanceof ApiError };
+    }
+    setChecks((list) => [...list, check].slice(-HEARTBEAT_LENGTH));
+    setChecking(false);
+  }, []);
+  useEffect(() => {
+    if (!session) return;
+    void checkHealth();
+    const timer = setInterval(checkHealth, 30000);
+    return () => clearInterval(timer);
+  }, [session, checkHealth]);
   useEffect(() => {
     if (page !== "settings" || !session) return;
     void api<Storage>("/api/admin/storage")
@@ -281,18 +305,20 @@ function App() {
       ? fileUrl(resource.id, file.id)
       : `/api/torrents/${encodeURIComponent(resource.id)}/archive`;
     const id = `${resource.id}:${file?.id ?? "archive"}`;
-    setDownloads((items) => [
-      {
-        id,
-        name: file?.name ?? `${resource.name}.zip`,
-        url,
-        at: new Date().toLocaleTimeString([], {
-          hour: "2-digit",
-          minute: "2-digit",
-        }),
-      },
-      ...items.filter((item) => item.id !== id),
-    ]);
+    const userId = session?.user.id;
+    setDownloads((items) => {
+      const next = [
+        {
+          id,
+          name: file?.name ?? `${resource.name}.zip`,
+          url,
+          at: new Date().toISOString(),
+        },
+        ...items.filter((item) => item.id !== id),
+      ].slice(0, MAX_SAVED_DOWNLOADS);
+      if (userId) saveDownloads(userId, next);
+      return next;
+    });
     const link = document.createElement("a");
     link.href = url;
     link.download = file?.name ?? `${resource.name}.zip`;
@@ -301,6 +327,13 @@ function App() {
     link.remove();
     setNotice(
       "Download requested. Follow its progress in your browser’s downloads.",
+    );
+  }
+  function clearDownloads() {
+    setDownloads([]);
+    if (session) saveDownloads(session.user.id, []);
+    setNotice(
+      "Download list cleared. Files already saved stay on your device.",
     );
   }
   async function favorite(entry: LibraryEntry) {
@@ -345,86 +378,49 @@ function App() {
       />
     );
 
+  const signOut = () =>
+    void perform(async () => {
+      await api("/api/logout", { method: "POST" });
+      setSessionState(null);
+      setLibrary([]);
+      setResource(null);
+      setSelected(null);
+    });
+  const favorites = library.filter((item) => item.favorite);
+
   return (
-    <div className="app-shell">
+    <div className="app-shell fit">
       <aside className="sidebar">
-        <Logo />
-        <div className="workspace-label">YOUR WORKSPACE</div>
         <nav aria-label="Main navigation">
           <LiquidGlass className="dock-glass" bezel={14} refraction={14} />
-          {sections.map((item) => (
+          {[...sections, settingsSection].map((item) => (
             <button
               key={item.id}
-              className={`nav-item ${page === item.id ? "active" : ""}`}
+              className={`nav-item ${item.id === "settings" ? "nav-settings" : ""} ${page === item.id ? "active" : ""}`}
+              title={item.label}
               onClick={() => navigate(item.id)}
             >
               <Icon name={item.icon} size={19} />
-              {item.label}
+              <span className="nav-label">{item.label}</span>
               {item.id === "library" && library.length > 0 && (
                 <span className="nav-count">{library.length}</span>
               )}
             </button>
           ))}
-        </nav>
-        <div className="sidebar-bottom">
-          <div className="server-note">
-            <span
-              className={`status-dot ${health?.status === "ok" ? "online" : ""}`}
-            />
-            <div>
-              <strong>
-                {health?.status === "ok"
-                  ? "Server connected"
-                  : health?.upstream === "unconfigured"
-                    ? "Engine not configured"
-                    : health
-                      ? "Engine unavailable"
-                      : "Checking server"}
-                <small>Self-hosted · Private workspace</small>
-              </strong>
-            </div>
-          </div>
           <button
-            className={`nav-item ${page === "settings" ? "active" : ""}`}
-            onClick={() => navigate("settings")}
+            className="nav-item nav-exit"
+            aria-label="Sign out"
+            title="Sign out"
+            onClick={signOut}
           >
-            <Icon name="settings" size={19} />
-            Settings
+            <Icon name="logout" size={18} />
           </button>
-          <div className="account">
-            <span className="avatar">
-              {session.user.email.slice(0, 1).toUpperCase()}
-            </span>
-            <span className="account-email">{session.user.email}</span>
-            <button
-              className="icon-button"
-              aria-label="Sign out"
-              onClick={() =>
-                void perform(async () => {
-                  await api("/api/logout", { method: "POST" });
-                  setSessionState(null);
-                  setLibrary([]);
-                  setResource(null);
-                  setSelected(null);
-                })
-              }
-            >
-              <Icon name="logout" size={17} />
-            </button>
-          </div>
-        </div>
+        </nav>
       </aside>
       <div className="main-shell">
         <header className="topbar">
           <LiquidGlass />
-          <span className="breadcrumb">
-            Workspace <span>/</span>{" "}
-            {page === "resource"
-              ? "Torrent files"
-              : page === "open"
-                ? "Open torrent"
-                : page[0].toUpperCase() + page.slice(1)}
-          </span>
+          <Logo />
           <span className="topbar-right">
             <Clock />
             <span className="private-label">
@@ -471,64 +467,174 @@ function App() {
           )}
           {page === "open" && (
             <>
-              <div className="page-heading">
-                <span className="eyebrow">YOUR CONTENT. YOUR SERVER.</span>
-                <h1>Make yourself at home.</h1>
-                <p>Open a torrent. Pick a file. Press play.</p>
+              <div className="dash-title">
+                <div className="page-heading">
+                  <h1>Make yourself at home.</h1>
+                  <p>Open a torrent. Pick a file. Press play.</p>
+                </div>
+                {library.length > 0 && (
+                  <ul className="dash-faces" aria-label="Your library">
+                    {library.slice(0, 6).map((entry) => {
+                      const done = entry.progress?.duration
+                        ? Math.round(
+                            (entry.progress.position /
+                              entry.progress.duration) *
+                              100,
+                          )
+                        : null;
+                      return (
+                        <li key={entry.id}>
+                          <button
+                            aria-label={`Resume ${entry.name}`}
+                            title={entry.name}
+                            onClick={() => openResource(entry.resourceId)}
+                          >
+                            <span className="dash-face">
+                              {entry.name.slice(0, 1).toUpperCase()}
+                            </span>
+                            {done !== null && (
+                              <span className="dash-badge">{done}</span>
+                            )}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
               </div>
               <TorrentInput busy={busy} onSubmit={submit} />
-              <div className="workflow">
-                <div>
-                  <span>01</span>
-                  <strong>Add your torrent</strong>
-                  <p>A magnet link or a .torrent file.</p>
+              <section
+                className="dash-panel dash-flow-panel"
+                aria-labelledby="flow-title"
+              >
+                <header className="dash-head">
+                  <h2 id="flow-title">How it works</h2>
+                </header>
+                <div className="dash-flow">
+                  {steps.map(([icon, title, text], i) => (
+                    <div className="dash-lane" key={title}>
+                      <div className={`dash-card ${i === 0 ? "ink" : ""}`}>
+                        <span className="dash-num">0{i + 1}</span>
+                        <span className="dash-icon">
+                          <Icon name={icon} size={18} />
+                        </span>
+                        <p>{text}</p>
+                      </div>
+                      <strong className="dash-label">{title}</strong>
+                    </div>
+                  ))}
+                  <div className="dash-lane dash-lane-wide">
+                    <div className="dash-tiles">
+                      {(
+                        [
+                          ["library", "Library", `${library.length} saved`],
+                          [
+                            "favorites",
+                            "Favorites",
+                            `${favorites.length} starred`,
+                          ],
+                          [
+                            "downloads",
+                            "Downloads",
+                            `${downloads.length} this session`,
+                          ],
+                          ["settings", "Settings", "Server and storage"],
+                        ] as Array<[Page, string, string]>
+                      ).map(([id, title, detail], i) => (
+                        <button
+                          key={id}
+                          className={`dash-tile ${i === 0 ? "ink" : ""}`}
+                          onClick={() => navigate(id)}
+                        >
+                          <strong>{title}</strong>
+                          <small>{detail}</small>
+                        </button>
+                      ))}
+                    </div>
+                    <strong className="dash-label">Shortcuts</strong>
+                  </div>
                 </div>
-                <div>
-                  <span>02</span>
-                  <strong>Find your file</strong>
-                  <p>Browse the actual torrent contents.</p>
-                </div>
-                <div>
-                  <span>03</span>
-                  <strong>Watch or download</strong>
-                  <p>Delivered through your own server.</p>
-                </div>
-              </div>
-              <div className="section-heading">
-                <h2>Recently opened</h2>
-                <button
-                  className="text-button"
-                  onClick={() => navigate("library")}
-                >
-                  View library <Icon name="arrow" size={16} />
-                </button>
-              </div>
-              {recent.length ? (
-                <RecentList
-                  entries={recent.slice(0, 4)}
-                  onOpen={openResource}
+              </section>
+              <div className="dash-row">
+                <section className="dash-panel" aria-labelledby="recent-title">
+                  <header className="dash-head">
+                    <h2 id="recent-title">Recently downloaded</h2>
+                    <button
+                      className="round-button"
+                      aria-label="View all downloads"
+                      title="View all downloads"
+                      onClick={() => navigate("downloads")}
+                    >
+                      <Icon name="arrow" size={17} />
+                    </button>
+                  </header>
+                  {downloads.length ? (
+                    <div className="dash-table-wrap">
+                      <table className="dash-table">
+                        <thead>
+                          <tr>
+                            <th>Name</th>
+                            <th>Kind</th>
+                            <th>Requested</th>
+                            <th>
+                              <span className="sr-only">Actions</span>
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {downloads.slice(0, 3).map((item) => {
+                            const archive = item.id.endsWith(":archive");
+                            return (
+                              <tr key={item.id}>
+                                <td className="dash-name">{item.name}</td>
+                                <td>
+                                  <span
+                                    className={`dash-pill ${archive ? "coral" : ""}`}
+                                  >
+                                    {archive ? "ZIP" : "File"}
+                                  </span>
+                                </td>
+                                <td className="muted">
+                                  {requestedAt(item.at)}
+                                </td>
+                                <td>
+                                  <a
+                                    className="round-button"
+                                    href={item.url}
+                                    download
+                                    aria-label={`Download ${item.name} again`}
+                                    title="Download again"
+                                  >
+                                    <Icon name="download" size={16} />
+                                  </a>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <Empty
+                      icon="download"
+                      title="Nothing downloaded yet"
+                      detail="Files you download from a torrent show up here."
+                      compact
+                    />
+                  )}
+                </section>
+                <ServerPanel
+                  checks={checks}
+                  checking={checking}
+                  onCheck={() => void checkHealth()}
+                  onDetails={() => navigate("settings")}
                 />
-              ) : (
-                <Empty
-                  icon="library"
-                  title="Your next watch starts here"
-                  detail="Torrents you save will appear in your private library."
-                  compact
-                />
-              )}
-              <div className="privacy-note">
-                <Icon name="server" size={17} />
-                <span>
-                  Files travel through your server. Its IP address participates
-                  in the torrent swarm.
-                </span>
               </div>
             </>
           )}
           {(page === "library" || page === "favorites") && (
             <>
               <div className="page-heading compact-heading">
-                <span className="eyebrow">YOUR COLLECTION</span>
                 <h1>{page === "library" ? "Library" : "Favorites"}</h1>
                 <p>Saved torrents and the place you left off.</p>
               </div>
@@ -548,7 +654,6 @@ function App() {
             <>
               <div className="page-heading compact-heading resource-heading">
                 <div>
-                  <span className="eyebrow">TORRENT CONTENTS</span>
                   <h1>{resource.name}</h1>
                   <p>
                     {resource.files.length.toLocaleString()} files{" "}
@@ -632,54 +737,11 @@ function App() {
           {page === "downloads" && (
             <>
               <div className="page-heading compact-heading">
-                <span className="eyebrow">ORIGINAL FILES</span>
                 <h1>Downloads</h1>
-                <p>Files requested during this browser session.</p>
+                <p>Files you have requested in this browser.</p>
               </div>
               {downloads.length ? (
-                <>
-                  <div className="table-wrap">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>File</th>
-                          <th>Requested</th>
-                          <th>
-                            <span className="sr-only">Actions</span>
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {downloads.map((item) => (
-                          <tr key={item.id}>
-                            <td>
-                              <span className="file-title">
-                                <Icon name="file" />
-                                {item.name}
-                              </span>
-                            </td>
-                            <td className="muted">{item.at}</td>
-                            <td>
-                              <a
-                                className="button quiet"
-                                href={item.url}
-                                download
-                              >
-                                <Icon name="download" size={16} />
-                                Retry
-                              </a>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                  <p className="fine-print">
-                    Your browser manages download progress, pause, resume, and
-                    completion. Requests listed here are not completion
-                    confirmations.
-                  </p>
-                </>
+                <DownloadsList items={downloads} onClear={clearDownloads} />
               ) : (
                 <Empty
                   icon="download"
@@ -692,86 +754,107 @@ function App() {
           {page === "settings" && (
             <>
               <div className="page-heading compact-heading">
-                <span className="eyebrow">YOUR INSTANCE</span>
                 <h1>Settings</h1>
                 <p>Account, connection, and server storage.</p>
               </div>
-              <div className="settings-section">
-                <h2>Account</h2>
-                <div className="setting-row">
-                  <span>Signed in as</span>
-                  <strong>{session.user.email}</strong>
-                </div>
-                <p className="fine-print">
-                  Account credentials and server limits are managed by the
-                  administrator in the deployment configuration.
-                </p>
-              </div>
-              <div className="settings-section">
-                <h2>Connection</h2>
-                <div className="setting-row">
-                  <span>Application</span>
-                  <strong>{health?.status ?? "Unavailable"}</strong>
-                </div>
-                <div className="setting-row">
-                  <span>Torrent engine</span>
-                  <strong>{String(health?.upstream ?? "Unavailable")}</strong>
-                </div>
-                <div className="setting-row">
-                  <span>Database</span>
-                  <strong>{String(health?.database ?? "Unavailable")}</strong>
-                </div>
-              </div>
-              <div className="settings-section">
-                <h2>Storage & capacity</h2>
-                {storage ? (
-                  <>
-                    <div className="storage-summary">
-                      <div>
-                        <small>FREE SPACE</small>
-                        <strong>{bytes(storage.free)}</strong>
-                      </div>
-                      <div>
-                        <small>DISK CAPACITY</small>
-                        <strong>{bytes(storage.total)}</strong>
-                      </div>
-                      <div>
-                        <small>TORRENT CACHE</small>
-                        <strong>{bytes(storage.cacheBytes)}</strong>
-                      </div>
-                    </div>
-                    {storage.total > 0 && (
-                      <meter
-                        className="storage-meter"
-                        min="0"
-                        max={storage.total}
-                        value={storage.total - storage.free}
-                        aria-label="Disk usage"
-                      />
-                    )}
-                    <div className="setting-row">
-                      <span>Active streams</span>
-                      <strong>{storage.activeStreams}</strong>
-                    </div>
-                    <div className="setting-row">
-                      <span>Active downloads</span>
-                      <strong>{storage.activeDownloads}</strong>
-                    </div>
-                    {Object.entries(storage.limits ?? {}).map(
-                      ([key, value]) => (
-                        <div className="setting-row" key={key}>
-                          <span>{key.replace(/([A-Z])/g, " $1")}</span>
-                          <strong>{value}</strong>
-                        </div>
-                      ),
-                    )}
-                  </>
-                ) : (
-                  <p className="muted">
-                    Storage information is unavailable. Administrator access may
-                    be required.
+              <div className="settings-grid">
+                <section className="settings-section dash-panel">
+                  <h2>Account</h2>
+                  <div className="setting-row">
+                    <span>Signed in as</span>
+                    <strong>{session.user.email}</strong>
+                  </div>
+                  <div className="setting-row">
+                    <span>Session</span>
+                    <button className="button quiet" onClick={signOut}>
+                      <Icon name="logout" size={16} />
+                      Sign out
+                    </button>
+                  </div>
+                  <p className="fine-print">
+                    Account credentials and server limits are managed by the
+                    administrator in the deployment configuration.
                   </p>
-                )}
+                </section>
+                <section className="settings-section dash-panel">
+                  <h2>Connection</h2>
+                  {(
+                    [
+                      ["Application", health?.status],
+                      ["Torrent engine", health?.upstream],
+                      ["Database", health?.database],
+                    ] as Array<[string, string | boolean | undefined]>
+                  ).map(([label, value]) => (
+                    <div className="setting-row" key={label}>
+                      <span>{label}</span>
+                      <span
+                        className={`dash-pill ${value === "ok" || value === true ? "" : "coral"}`}
+                      >
+                        {value === undefined ? "Unavailable" : String(value)}
+                      </span>
+                    </div>
+                  ))}
+                </section>
+                <section className="settings-section dash-panel settings-wide">
+                  <h2>Storage and capacity</h2>
+                  {storage ? (
+                    <>
+                      <div className="storage-summary">
+                        {(
+                          [
+                            ["Free space", storage.free],
+                            ["Disk capacity", storage.total],
+                            ["Torrent cache", storage.cacheBytes],
+                          ] as Array<[string, number | null]>
+                        ).map(([label, value]) => (
+                          <div key={label}>
+                            <small>{label}</small>
+                            <strong>{bytes(value)}</strong>
+                          </div>
+                        ))}
+                      </div>
+                      {storage.total > 0 && (
+                        <meter
+                          className="storage-meter"
+                          min="0"
+                          max={storage.total}
+                          value={storage.total - storage.free}
+                          aria-label="Disk usage"
+                        />
+                      )}
+                      <div className="settings-rows">
+                        <div className="setting-row">
+                          <span>Active streams</span>
+                          <strong>{storage.activeStreams}</strong>
+                        </div>
+                        <div className="setting-row">
+                          <span>Active downloads</span>
+                          <strong>{storage.activeDownloads}</strong>
+                        </div>
+                        {Object.entries(storage.limits ?? {}).map(
+                          ([key, value]) => (
+                            <div className="setting-row" key={key}>
+                              <span>
+                                {limitLabels[key] ??
+                                  key.replace(/([A-Z])/g, " $1")}
+                              </span>
+                              <strong>
+                                {/Bytes$/.test(key) && typeof value === "number"
+                                  ? bytes(value)
+                                  : value}
+                              </strong>
+                            </div>
+                          ),
+                        )}
+                      </div>
+                    </>
+                  ) : (
+                    <p className="muted">
+                      Storage information is unavailable. Administrator access
+                      may be required.
+                    </p>
+                  )}
+                </section>
               </div>
             </>
           )}
@@ -814,7 +897,6 @@ function Login({
         <span className="private-label">Private instance</span>
       </div>
       <main className="login-main">
-        <span className="eyebrow">WELCOME HOME</span>
         <h1>
           Your library.
           <br />
@@ -907,9 +989,6 @@ function TorrentInput({
       }}
     >
       <div className="input-heading">
-        <span className="input-symbol">
-          <Icon name="plus" size={23} />
-        </span>
         <div>
           <h2>Start with a torrent</h2>
           <p>Paste a magnet link or drop a .torrent file.</p>
@@ -995,42 +1074,6 @@ function Empty({
     </div>
   );
 }
-function RecentList({
-  entries,
-  onOpen,
-}: {
-  entries: Recent[];
-  onOpen: (id: string) => void;
-}) {
-  return (
-    <div className="library-list">
-      {entries.map((entry) => (
-        <div className="library-row" key={entry.id}>
-          <span className="library-file-icon">
-            <Icon name="folder" size={23} />
-          </span>
-          <button className="library-open" onClick={() => onOpen(entry.id)}>
-            <strong>{entry.name}</strong>
-            <small>
-              Opened{" "}
-              {new Date(entry.openedAt).toLocaleDateString(undefined, {
-                month: "short",
-                day: "numeric",
-              })}
-            </small>
-          </button>
-          <button
-            className="icon-button"
-            aria-label={`Open ${entry.name}`}
-            onClick={() => onOpen(entry.id)}
-          >
-            <Icon name="arrow" size={18} />
-          </button>
-        </div>
-      ))}
-    </div>
-  );
-}
 function ReportForm({
   resourceId,
   onSuccess,
@@ -1083,6 +1126,642 @@ function ReportForm({
     </details>
   );
 }
+// Long lists page instead of scrolling. On desktop a page holds as many rows
+// as fit the space left on screen; on phones, where the page scrolls, ten.
+const FITS_SCREEN = "(min-width: 761px) and (min-height: 640px)";
+const ROW_HEIGHT = { library: 76, file: 60 };
+function usePages<T>(items: T[], rowHeight: number) {
+  const box = useRef<HTMLDivElement>(null);
+  const [perPage, setPerPage] = useState(10);
+  const [page, setPage] = useState(0);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const fit = () => {
+      if (!matchMedia(FITS_SCREEN).matches) return setPerPage(10);
+      // the panel's own padding and a table's header row are not rows
+      const head =
+        el.querySelector("thead")?.getBoundingClientRect().height ?? 0;
+      setPerPage(
+        Math.max(3, Math.floor((el.clientHeight - head - 14) / rowHeight)),
+      );
+    };
+    fit();
+    const watch = new ResizeObserver(fit);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [rowHeight, items.length > 0]);
+  const pages = Math.max(1, Math.ceil(items.length / perPage));
+  const current = Math.min(page, pages - 1);
+  return {
+    box,
+    page: current,
+    pages,
+    setPage,
+    perPage,
+    rows: items.slice(current * perPage, (current + 1) * perPage),
+  };
+}
+/** first, last, and the pages either side of the current one */
+function pageNumbers(page: number, pages: number) {
+  const keep = new Set([0, pages - 1, page - 1, page, page + 1]);
+  const out: Array<number | null> = [];
+  let last = -1;
+  for (let n = 0; n < pages; n++)
+    if (keep.has(n)) {
+      if (n - last > 1) out.push(null);
+      out.push(n);
+      last = n;
+    }
+  return out;
+}
+function Pager({
+  page,
+  pages,
+  perPage,
+  total,
+  onPage,
+}: {
+  page: number;
+  pages: number;
+  perPage: number;
+  total: number;
+  onPage: (page: number) => void;
+}) {
+  if (pages <= 1) return null;
+  return (
+    <nav className="pager" aria-label="Pages">
+      <span className="pager-count">
+        {page * perPage + 1}–{Math.min(total, (page + 1) * perPage)} of {total}
+      </span>
+      <span className="pager-pages">
+        <button
+          className="round-button small"
+          aria-label="Previous page"
+          disabled={page === 0}
+          onClick={() => onPage(page - 1)}
+        >
+          <Icon name="chevron" size={16} style={{ transform: "scaleX(-1)" }} />
+        </button>
+        {pageNumbers(page, pages).map((n, i) =>
+          n === null ? (
+            <span key={`gap${i}`} className="pager-gap">
+              …
+            </span>
+          ) : (
+            <button
+              key={n}
+              className={`pager-number ${n === page ? "active" : ""}`}
+              aria-label={`Page ${n + 1}`}
+              aria-current={n === page ? "page" : undefined}
+              onClick={() => onPage(n)}
+            >
+              {n + 1}
+            </button>
+          ),
+        )}
+        <button
+          className="round-button small"
+          aria-label="Next page"
+          disabled={page === pages - 1}
+          onClick={() => onPage(page + 1)}
+        >
+          <Icon name="chevron" size={16} />
+        </button>
+      </span>
+    </nav>
+  );
+}
+function SortSelect<T extends string>({
+  value,
+  options,
+  onChange,
+}: {
+  value: T;
+  options: Array<[T, string]>;
+  onChange: (value: T) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const root = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const id = useId();
+  const selected = Math.max(
+    0,
+    options.findIndex(([option]) => option === value),
+  );
+  useEffect(() => {
+    if (!open) return;
+    list.current?.focus();
+    const close = (event: PointerEvent) => {
+      if (!root.current?.contains(event.target as Node)) setOpen(false);
+    };
+    addEventListener("pointerdown", close);
+    return () => removeEventListener("pointerdown", close);
+  }, [open]);
+  const show = () => {
+    setActive(selected);
+    setOpen(true);
+  };
+  const choose = (index: number) => {
+    onChange(options[index][0]);
+    setOpen(false);
+    button.current?.focus();
+  };
+  const onKey = (event: KeyboardEvent) => {
+    const last = options.length - 1;
+    const move: Record<string, number> = {
+      ArrowDown: Math.min(last, active + 1),
+      ArrowUp: Math.max(0, active - 1),
+      Home: 0,
+      End: last,
+    };
+    if (event.key in move) setActive(move[event.key]);
+    else if (event.key === "Enter" || event.key === " ") choose(active);
+    else if (event.key === "Escape") {
+      setOpen(false);
+      button.current?.focus();
+    } else if (event.key === "Tab") setOpen(false);
+    else return;
+    event.preventDefault();
+  };
+  return (
+    <div className="sort-menu" ref={root}>
+      <button
+        ref={button}
+        type="button"
+        className="sort-button"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={`${id}-list`}
+        onClick={() => (open ? setOpen(false) : show())}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            show();
+          }
+        }}
+      >
+        <span className="sort-label">Sort</span>
+        {options[selected][1]}
+        <Icon
+          name="chevron"
+          size={15}
+          style={{ transform: `rotate(${open ? -90 : 90}deg)` }}
+        />
+      </button>
+      {open && (
+        <ul
+          ref={list}
+          id={`${id}-list`}
+          className="sort-list"
+          role="listbox"
+          aria-label="Sort by"
+          tabIndex={-1}
+          aria-activedescendant={`${id}-${active}`}
+          onKeyDown={onKey}
+        >
+          {options.map(([option, label], index) => (
+            <li
+              key={option}
+              id={`${id}-${index}`}
+              role="option"
+              aria-selected={option === value}
+              className={index === active ? "active" : ""}
+              onPointerEnter={() => setActive(index)}
+              onClick={() => choose(index)}
+            >
+              {label}
+              {option === value && <Icon name="check" size={16} />}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+const byName = (a: string, b: string) =>
+  a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
+type LibrarySort = "recent" | "oldest" | "name" | "name-desc";
+const librarySorts: Array<[LibrarySort, string]> = [
+  ["recent", "Recently saved"],
+  ["oldest", "Oldest first"],
+  ["name", "Name A–Z"],
+  ["name-desc", "Name Z–A"],
+];
+type FileSort = "name" | "size-desc" | "size-asc" | "type";
+const fileSorts: Array<[FileSort, string]> = [
+  ["name", "Name A–Z"],
+  ["size-desc", "Largest first"],
+  ["size-asc", "Smallest first"],
+  ["type", "Type"],
+];
+
+interface DownloadItem {
+  id: string;
+  name: string;
+  url: string;
+  /** ISO time it was requested */
+  at: string;
+}
+// Downloads are remembered per account in this browser. The URLs are app
+// routes that still need the session cookie, so nothing secret is stored.
+const MAX_SAVED_DOWNLOADS = 200;
+const downloadsKey = (userId: string) => `torrently.downloads.${userId}`;
+function loadDownloads(userId: string): DownloadItem[] {
+  try {
+    const saved = JSON.parse(
+      localStorage.getItem(downloadsKey(userId)) ?? "[]",
+    );
+    return Array.isArray(saved)
+      ? saved.filter(
+          (item): item is DownloadItem =>
+            typeof item?.id === "string" &&
+            typeof item.name === "string" &&
+            typeof item.url === "string" &&
+            item.url.startsWith("/api/") &&
+            !Number.isNaN(Date.parse(item.at)),
+        )
+      : [];
+  } catch {
+    return [];
+  }
+}
+function saveDownloads(userId: string, items: DownloadItem[]) {
+  try {
+    localStorage.setItem(downloadsKey(userId), JSON.stringify(items));
+  } catch {
+    // storage full or blocked: the list still works until the page reloads
+  }
+}
+/** Saves the list as a spreadsheet file to look over, print or keep. */
+function exportDownloads(items: DownloadItem[]) {
+  const cell = (value: string) => {
+    // a leading = + - @ would run as a formula when the file is opened
+    const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+    return `"${safe.replace(/"/g, '""')}"`;
+  };
+  const rows = [
+    ["File", "Kind", "Requested", "Link"],
+    ...items.map((item) => [
+      item.name,
+      item.id.endsWith(":archive") ? "ZIP" : "File",
+      new Date(item.at).toLocaleString(),
+      new URL(item.url, location.origin).href,
+    ]),
+  ];
+  // the byte-order mark tells Excel the file is UTF-8
+  const csv = "﻿" + rows.map((row) => row.map(cell).join(",")).join("\r\n");
+  const url = URL.createObjectURL(
+    new Blob([csv], { type: "text/csv;charset=utf-8" }),
+  );
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `torrently-downloads-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+/** today: the time; earlier: the date and time */
+function requestedAt(iso: string) {
+  const date = new Date(iso);
+  const time = date.toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  return date.toDateString() === new Date().toDateString()
+    ? time
+    : `${date.toLocaleDateString(undefined, { month: "short", day: "numeric" })}, ${time}`;
+}
+function DownloadsList({
+  items,
+  onClear,
+}: {
+  items: DownloadItem[];
+  onClear: () => void;
+}) {
+  const paged = usePages(items, ROW_HEIGHT.file);
+  const [confirming, setConfirming] = useState(false);
+  const cancel = useRef<HTMLButtonElement>(null);
+  // asking moves focus to the safe answer
+  useEffect(() => {
+    if (confirming) cancel.current?.focus();
+  }, [confirming]);
+  const count = `${items.length} ${items.length === 1 ? "download" : "downloads"}`;
+  return (
+    <>
+      <div className="list-toolbar">
+        <span className="muted">{count}</span>
+        {confirming ? (
+          <div
+            className="confirm-clear"
+            role="group"
+            aria-label="Confirm clearing the download list"
+            onKeyDown={(event) => {
+              if (event.key === "Escape") setConfirming(false);
+            }}
+          >
+            <span>Clear {count} from this list?</span>
+            <button
+              ref={cancel}
+              className="button quiet"
+              onClick={() => setConfirming(false)}
+            >
+              Cancel
+            </button>
+            <button
+              className="button danger"
+              onClick={() => {
+                setConfirming(false);
+                onClear();
+              }}
+            >
+              Clear
+            </button>
+          </div>
+        ) : (
+          <div className="toolbar-tools">
+            <button
+              className="button quiet"
+              onClick={() => exportDownloads(items)}
+            >
+              <Icon name="upload" size={16} />
+              Export list
+            </button>
+            <button
+              className="button quiet"
+              onClick={() => setConfirming(true)}
+            >
+              <Icon name="close" size={16} />
+              Clear list
+            </button>
+          </div>
+        )}
+      </div>
+      <div className="paged" ref={paged.box}>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>File</th>
+                <th>Requested</th>
+                <th>
+                  <span className="sr-only">Actions</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {paged.rows.map((item) => (
+                <tr key={item.id}>
+                  <td>
+                    <span className="file-title">
+                      <Icon name="file" />
+                      {item.name}
+                    </span>
+                  </td>
+                  <td className="muted">{requestedAt(item.at)}</td>
+                  <td>
+                    <a className="button quiet" href={item.url} download>
+                      <Icon name="download" size={16} />
+                      Retry
+                    </a>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <Pager
+        page={paged.page}
+        pages={paged.pages}
+        perPage={paged.perPage}
+        total={items.length}
+        onPage={paged.setPage}
+      />
+      <p className="fine-print">
+        Your browser manages download progress, pause, resume, and completion.
+        Requests listed here are not completion confirmations.
+      </p>
+    </>
+  );
+}
+// ── Your server: the last few health checks, then what each part is doing ──
+interface HealthCheck {
+  at: number;
+  health: Health | null;
+  /** the server answered, even if with an error */
+  reached: boolean;
+}
+const HEARTBEAT_LENGTH = 24;
+const shortNames: Record<string, string> = {
+  Application: "App",
+  "Torrent engine": "Engine",
+};
+const healthy = (value: string | boolean | undefined) =>
+  value === "ok" || value === true;
+const checkOk = (check: HealthCheck) => check.health?.status === "ok";
+/** what is wrong, in one phrase, and what it means */
+function diagnose(check: HealthCheck): { title: string; why: string } | null {
+  const h = check.health;
+  if (!h)
+    return check.reached
+      ? {
+          title: "Server error",
+          why: "Your server answered with an error, so your library may not load until it recovers.",
+        }
+      : {
+          title: "Can't reach server",
+          why: "This browser can't reach your server. Check that it's running and that you're online.",
+        };
+  if (!healthy(h.database))
+    return {
+      title: "Database not answering",
+      why: "Your library can't load or save until the database is back.",
+    };
+  if (h.upstream === "unconfigured")
+    return {
+      title: "Engine not configured",
+      why: "Torrents can't open until the engine is set up in the server's configuration.",
+    };
+  if (!healthy(h.upstream))
+    return {
+      title: "Engine unavailable",
+      why: "The engine isn't answering. Torrents can't open until it's back.",
+    };
+  return null;
+}
+const minutes = (ms: number) => Math.floor(ms / 60000);
+function since(ms: number) {
+  const s = Math.max(0, Math.round(ms / 1000));
+  if (s < 3) return "just now";
+  if (s < 60) return `${s}s ago`;
+  return `${minutes(ms)} min ago`;
+}
+/** "Checked 14s ago", kept current */
+function CheckedAgo({ at }: { at?: number }) {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => tick((n) => n + 1), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  if (!at) return null;
+  return <span className="muted">Checked {since(Date.now() - at)}</span>;
+}
+function ServerPanel({
+  checks,
+  checking,
+  onCheck,
+  onDetails,
+}: {
+  checks: HealthCheck[];
+  checking: boolean;
+  onCheck: () => void;
+  onDetails: () => void;
+}) {
+  const last = checks[checks.length - 1];
+  const problem = last ? diagnose(last) : null;
+  // how long the current state has held: back to the first check that agrees
+  let streak = checks.length - 1;
+  while (streak > 0 && checkOk(checks[streak - 1]) === checkOk(last)) streak--;
+  const held = last ? minutes(last.at - checks[streak].at) : 0;
+  const headline = !last
+    ? "Checking…"
+    : problem
+      ? problem.title + (held >= 1 ? ` for ${held} min` : "")
+      : held >= 1
+        ? `Healthy for ${held} min`
+        : "Healthy";
+  const failed = checks.filter((check) => !checkOk(check)).length;
+  const h = last?.health;
+  // a part the app can't see (server unreachable) is unknown, not failed
+  type Tone = "ok" | "bad" | "wait" | "unknown";
+  const state = (ok: boolean, word: string): [Tone, string] =>
+    ok ? ["ok", "Running"] : ["bad", word];
+  const cells: Array<[string, Tone, string]> = !last
+    ? ["Application", "Torrent engine", "Database"].map((name) => [
+        name,
+        "wait",
+        "Checking",
+      ])
+    : [
+        ["Application", ...state(last.reached, "Not reachable")],
+        [
+          "Torrent engine",
+          ...(h
+            ? state(
+                healthy(h.upstream),
+                h.upstream === "unconfigured"
+                  ? "Not configured"
+                  : "Not answering",
+              )
+            : (["unknown", "Unknown"] as [Tone, string])),
+        ],
+        [
+          "Database",
+          ...(h
+            ? state(healthy(h.database), "Not answering")
+            : last.reached
+              ? (["bad", "Not answering"] as [Tone, string])
+              : (["unknown", "Unknown"] as [Tone, string])),
+        ],
+      ];
+  const oldest = checks[0];
+  return (
+    <section
+      className="dash-panel dash-overview server-panel"
+      aria-labelledby="server-title"
+    >
+      <header className="dash-head">
+        <h2 id="server-title">Your server</h2>
+        <button
+          className="check-now"
+          onClick={onCheck}
+          disabled={checking}
+          aria-label={
+            checking ? "Checking your server" : "Check your server now"
+          }
+        >
+          <Icon
+            name="refresh"
+            size={15}
+            style={
+              checking ? { animation: "spin 0.8s linear infinite" } : undefined
+            }
+          />
+          {checking ? "Checking…" : "Check now"}
+        </button>
+      </header>
+      <p className="hb-state" role="status">
+        <strong className={!last ? "wait" : problem ? "bad" : "ok"}>
+          {headline}
+        </strong>
+        <CheckedAgo at={last?.at} />
+      </p>
+      <ol
+        className="hb-strip"
+        role="img"
+        aria-label={
+          checks.length
+            ? `Last ${checks.length} checks: ${checks.length - failed} healthy, ${failed} with problems.`
+            : "No checks yet."
+        }
+      >
+        {Array.from({ length: HEARTBEAT_LENGTH }, (_, i) => {
+          const check = checks[i - (HEARTBEAT_LENGTH - checks.length)];
+          return (
+            <li
+              key={i}
+              className={!check ? "slot-idle" : checkOk(check) ? "ok" : "bad"}
+              title={
+                check
+                  ? `${new Date(check.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })} · ${diagnose(check)?.title ?? "Healthy"}`
+                  : undefined
+              }
+            />
+          );
+        })}
+      </ol>
+      <div className="hb-scale" aria-hidden="true">
+        <span>{oldest ? since(Date.now() - oldest.at) : ""}</span>
+        <span>now</span>
+      </div>
+      {/* one bar, three thirds; a failing third widens and carries its fix */}
+      <ul className="hc-bar" aria-label="Health checks">
+        {cells.map(([name, tone, word]) => (
+          <li key={name} className={tone} title={`${name}: ${word}`}>
+            <span className="hc-name">{shortNames[name] ?? name}</span>
+            {tone === "bad" ? (
+              <>
+                <span className="hc-word">{word}</span>
+                <button
+                  className="hc-fix"
+                  onClick={onDetails}
+                  aria-label={`Fix ${name.toLowerCase()}: open connection details`}
+                >
+                  Fix <Icon name="arrow" size={13} />
+                </button>
+              </>
+            ) : (
+              <span className="sr-only">: {word}</span>
+            )}
+          </li>
+        ))}
+      </ul>
+      {problem && <p className="hc-why">{problem.why}</p>}
+      <p className="privacy-note">
+        <Icon name="server" size={15} />
+        <span>
+          Files travel through your server. Its IP address participates in the
+          torrent swarm.
+        </span>
+      </p>
+    </section>
+  );
+}
+
 function LibraryView(props: {
   entries: LibraryEntry[];
   onOpen: (id: string) => void;
@@ -1090,25 +1769,59 @@ function LibraryView(props: {
   onRemove: (entry: LibraryEntry) => void;
 }) {
   const [query, setQuery] = useState("");
-  const entries = props.entries.filter((item) =>
-    item.name.toLowerCase().includes(query.toLowerCase()),
-  );
+  const [sort, setSort] = useState<LibrarySort>("recent");
+  const entries = props.entries
+    .filter((item) => item.name.toLowerCase().includes(query.toLowerCase()))
+    .sort((a, b) =>
+      sort === "name"
+        ? byName(a.name, b.name)
+        : sort === "name-desc"
+          ? byName(b.name, a.name)
+          : sort === "oldest"
+            ? a.updatedAt.localeCompare(b.updatedAt)
+            : b.updatedAt.localeCompare(a.updatedAt),
+    );
+  const paged = usePages(entries, ROW_HEIGHT.library);
   return (
     <>
       <div className="list-toolbar">
         <span className="muted">{props.entries.length} saved torrents</span>
-        <label className="search-field">
-          <Icon name="search" size={17} />
-          <input
-            aria-label="Search library"
-            placeholder="Search library"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
+        <div className="toolbar-tools">
+          <SortSelect
+            value={sort}
+            options={librarySorts}
+            onChange={(value) => {
+              setSort(value);
+              paged.setPage(0);
+            }}
           />
-        </label>
+          <label className="search-field">
+            <Icon name="search" size={17} />
+            <input
+              aria-label="Search library"
+              placeholder="Search library"
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                paged.setPage(0);
+              }}
+            />
+          </label>
+        </div>
       </div>
       {entries.length ? (
-        <LibraryList {...props} entries={entries} />
+        <>
+          <div className="paged" ref={paged.box}>
+            <LibraryList {...props} entries={paged.rows} />
+          </div>
+          <Pager
+            page={paged.page}
+            pages={paged.pages}
+            perPage={paged.perPage}
+            total={entries.length}
+            onPage={paged.setPage}
+          />
+        </>
       ) : (
         <Empty
           icon="library"
@@ -1198,7 +1911,7 @@ function FileBrowser({
 }) {
   const [query, setQuery] = useState("");
   const [folder, setFolder] = useState("");
-  const [limit, setLimit] = useState(100);
+  const [sort, setSort] = useState<FileSort>("name");
   const files = resource.files.filter((file) =>
     file.path.toLowerCase().includes(query.toLowerCase()),
   );
@@ -1215,21 +1928,48 @@ function FileBrowser({
             .map((path) => path.split("/")[0]),
         ),
       ].sort();
-  const visible = query
-    ? files
-    : inFolder.filter((file) => !file.path.slice(folder.length).includes("/"));
+  const visible = (
+    query
+      ? files
+      : inFolder.filter((file) => !file.path.slice(folder.length).includes("/"))
+  ).sort((a, b) =>
+    sort === "size-desc"
+      ? b.size - a.size
+      : sort === "size-asc"
+        ? a.size - b.size
+        : sort === "type"
+          ? byName(a.kind, b.kind) || byName(a.name, b.name)
+          : byName(query ? a.path : a.name, query ? b.path : b.name),
+  );
+  // folders lead every listing, then the files, paged together
+  const items: Array<{ folder: string } | { file: TorrentFile }> = [
+    ...folders.map((name) => ({ folder: name })),
+    ...visible.map((file) => ({ file })),
+  ];
+  const paged = usePages(items, ROW_HEIGHT.file);
   const crumbs = folder.split("/").filter(Boolean);
+  const open = (path: string) => {
+    setFolder(path);
+    paged.setPage(0);
+  };
   return (
     <section className="file-browser">
       <div className="list-toolbar">
         <div className="folder-breadcrumbs">
-          <button
-            className="text-button"
-            onClick={() => {
-              setFolder("");
-              setLimit(100);
-            }}
-          >
+          {folder && (
+            <button
+              className="round-button small"
+              aria-label="Up one folder"
+              title="Up one folder"
+              onClick={() => {
+                const up = crumbs.slice(0, -1).join("/");
+                open(up ? up + "/" : "");
+              }}
+            >
+              <Icon name="back" size={16} />
+            </button>
+          )}
+          <button className="text-button" onClick={() => open("")}>
             All files
           </button>
           {crumbs.map((part, i) => (
@@ -1237,116 +1977,88 @@ function FileBrowser({
               /
               <button
                 className="text-button"
-                onClick={() => {
-                  setFolder(crumbs.slice(0, i + 1).join("/") + "/");
-                  setLimit(100);
-                }}
+                onClick={() => open(crumbs.slice(0, i + 1).join("/") + "/")}
               >
                 {part}
               </button>
             </span>
           ))}
         </div>
-        <label className="search-field">
-          <Icon name="search" size={17} />
-          <input
-            aria-label="Search torrent files"
-            placeholder="Search files"
-            value={query}
-            onChange={(event) => {
-              setQuery(event.target.value);
-              setLimit(100);
+        <div className="toolbar-tools">
+          <SortSelect
+            value={sort}
+            options={fileSorts}
+            onChange={(value) => {
+              setSort(value);
+              paged.setPage(0);
             }}
           />
-        </label>
+          <label className="search-field">
+            <Icon name="search" size={17} />
+            <input
+              aria-label="Search torrent files"
+              placeholder="Search files"
+              value={query}
+              onChange={(event) => {
+                setQuery(event.target.value);
+                paged.setPage(0);
+              }}
+            />
+          </label>
+        </div>
       </div>
-      <div className="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>Size</th>
-              <th>Type</th>
-              <th>
-                <span className="sr-only">Actions</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {folders.map((name) => (
-              <tr key={name} className="folder-row">
-                <td colSpan={4}>
-                  <button
-                    className="file-title folder-button"
-                    onClick={() => {
-                      setFolder(folder + name + "/");
-                      setLimit(100);
-                    }}
-                  >
-                    <Icon name="folder" />
-                    {name}
-                    <span className="folder-arrow">›</span>
-                  </button>
-                </td>
+      <div className="paged" ref={paged.box}>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Size</th>
+                <th>Type</th>
+                <th>
+                  <span className="sr-only">Actions</span>
+                </th>
               </tr>
-            ))}
-            {visible.slice(0, limit).map((file) => (
-              <tr
-                key={file.id}
-                className={selected === file.id ? "selected-file" : ""}
-              >
-                <td>
-                  <span className="file-title">
-                    <Icon
-                      name={
-                        file.kind === "video"
-                          ? "video"
-                          : file.kind === "audio"
-                            ? "audio"
-                            : "file"
-                      }
-                      size={20}
-                    />
-                    <span className="file-name">
-                      {query ? file.path : file.name}
-                    </span>
-                  </span>
-                </td>
-                <td className="muted numeric">{bytes(file.size)}</td>
-                <td>
-                  <span className="file-type">
-                    {file.kind === "file"
-                      ? file.name.split(".").pop()?.toUpperCase().slice(0, 8) ||
-                        "FILE"
-                      : file.kind.toUpperCase()}
-                  </span>
-                </td>
-                <td>
-                  <div className="file-actions">
-                    {(file.kind === "video" || file.kind === "audio") && (
+            </thead>
+            <tbody>
+              {paged.rows.map((item) =>
+                "folder" in item ? (
+                  <tr key={`folder:${item.folder}`} className="folder-row">
+                    <td colSpan={4}>
                       <button
-                        className="button quiet play-button"
-                        onClick={() => onPlay(file)}
-                        aria-label={`Play ${file.name}`}
+                        className="file-title folder-button"
+                        onClick={() => open(folder + item.folder + "/")}
                       >
-                        <Icon name="play" size={15} />
-                        <span>Play</span>
+                        <Icon name="folder" />
+                        {item.folder}
+                        <span className="folder-arrow">
+                          <Icon name="chevron" size={16} />
+                        </span>
                       </button>
-                    )}
-                    <button
-                      className="icon-button"
-                      aria-label={`Download ${file.name}`}
-                      onClick={() => onDownload(file)}
-                    >
-                      <Icon name="download" size={18} />
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+                    </td>
+                  </tr>
+                ) : (
+                  <FileRow
+                    key={item.file.id}
+                    file={item.file}
+                    fullPath={Boolean(query)}
+                    selected={selected === item.file.id}
+                    onPlay={onPlay}
+                    onDownload={onDownload}
+                  />
+                ),
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
+      <Pager
+        page={paged.page}
+        pages={paged.pages}
+        perPage={paged.perPage}
+        total={items.length}
+        onPage={paged.setPage}
+      />
       {!visible.length && !folders.length && (
         <Empty
           icon="search"
@@ -1354,19 +2066,73 @@ function FileBrowser({
           detail="Try another search or open a different folder."
         />
       )}
-      {visible.length > limit && (
-        <button
-          className="button load-more"
-          onClick={() => setLimit((value) => value + 100)}
-        >
-          Show more files ({visible.length - limit} remaining)
-        </button>
-      )}
       <p className="fine-print">
         {resource.files.length.toLocaleString()} files in this torrent.
         Availability depends on reachable peers.
       </p>
     </section>
+  );
+}
+function FileRow({
+  file,
+  fullPath,
+  selected,
+  onPlay,
+  onDownload,
+}: {
+  file: TorrentFile;
+  fullPath: boolean;
+  selected: boolean;
+  onPlay: (file: TorrentFile) => void;
+  onDownload: (file: TorrentFile) => void;
+}) {
+  return (
+    <tr key={file.id} className={selected ? "selected-file" : ""}>
+      <td>
+        <span className="file-title">
+          <Icon
+            name={
+              file.kind === "video"
+                ? "video"
+                : file.kind === "audio"
+                  ? "audio"
+                  : "file"
+            }
+            size={20}
+          />
+          <span className="file-name">{fullPath ? file.path : file.name}</span>
+        </span>
+      </td>
+      <td className="muted numeric">{bytes(file.size)}</td>
+      <td>
+        <span className="file-type">
+          {file.kind === "file"
+            ? file.name.split(".").pop()?.toUpperCase().slice(0, 8) || "FILE"
+            : file.kind.toUpperCase()}
+        </span>
+      </td>
+      <td>
+        <div className="file-actions">
+          {(file.kind === "video" || file.kind === "audio") && (
+            <button
+              className="button quiet play-button"
+              onClick={() => onPlay(file)}
+              aria-label={`Play ${file.name}`}
+            >
+              <Icon name="play" size={15} />
+              <span>Play</span>
+            </button>
+          )}
+          <button
+            className="icon-button"
+            aria-label={`Download ${file.name}`}
+            onClick={() => onDownload(file)}
+          >
+            <Icon name="download" size={18} />
+          </button>
+        </div>
+      </td>
+    </tr>
   );
 }
 

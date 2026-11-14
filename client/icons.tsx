@@ -16,14 +16,18 @@ export type IconName =
   | "logout"
   | "upload"
   | "server"
-  | "play";
+  | "play"
+  | "chevron"
+  | "back"
+  | "refresh";
 const paths: Record<IconName, string> = {
   plus: "M12 5v14M5 12h14",
   library: "M5 4v16M10 4v16M15 5l4 14",
   star: "m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9Z",
   download: "M12 3v12m-5-5 5 5 5-5M5 17v4h14v-4",
+  // eight even teeth: reads as a gear even at 19px
   settings:
-    "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2",
+    "M9.59 5 10.33 2.55 13.67 2.55 14.41 5 15.24 5.35 17.51 4.14 19.86 6.49 18.65 8.76 19 9.59 21.45 10.33 21.45 13.67 19 14.41 18.65 15.24 19.86 17.51 17.51 19.86 15.24 18.65 14.41 19 13.67 21.45 10.33 21.45 9.59 19 8.76 18.65 6.49 19.86 4.14 17.51 5.35 15.24 5 14.41 2.55 13.67 2.55 10.33 5 9.59 5.35 8.76 4.14 6.49 6.49 4.14 8.76 5.35ZM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z",
   arrow: "M4 12h16m-6-6 6 6-6 6",
   file: "M14 3H5v18h14V8Zm0 0v5h5M8 13h8m-8 4h5",
   video: "M3 5h18v14H3ZM3 9h18M7 5v4m10-4v4m-6 3 4 2-4 2Z",
@@ -37,6 +41,9 @@ const paths: Record<IconName, string> = {
   upload: "M12 17V3m-5 5 5-5 5 5M4 16v5h16v-5",
   server: "M3 3h18v7H3Zm0 11h18v7H3ZM7 6.5h.1M7 17.5h.1",
   play: "m8 4 12 8-12 8Z",
+  chevron: "m9 6 6 6-6 6",
+  back: "M20 12H4m6-6-6 6 6 6",
+  refresh: "M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7",
 };
 export function Icon({
   name,

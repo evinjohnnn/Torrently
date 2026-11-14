@@ -338,7 +338,6 @@ export function Player({
     <section className="player-panel" aria-label="Media player">
       <div className="player-heading">
         <div>
-          <span className="eyebrow">NOW PLAYING</span>
           <h2>{file.name}</h2>
         </div>
         <button
