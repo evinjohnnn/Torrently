@@ -11,6 +11,7 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from "react";
+import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import {
   api,
@@ -121,16 +122,25 @@ function App() {
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
-  const toggleTheme = () =>
-    setTheme((current) => {
-      const next = current === "dark" ? "light" : "dark";
-      try {
-        localStorage.setItem(THEME_KEY, next);
-      } catch {
-        // storage blocked: the choice lasts until the page reloads
-      }
-      return next;
-    });
+  const toggleTheme = () => {
+    const next: Theme = theme === "dark" ? "light" : "dark";
+    const apply = () => {
+      // set the root now so the crossfade's "after" snapshot already has it
+      document.documentElement.dataset.theme = next;
+      flushSync(() => setTheme(next));
+    };
+    try {
+      localStorage.setItem(THEME_KEY, next);
+    } catch {
+      // storage blocked: the choice lasts until the page reloads
+    }
+    if (
+      document.startViewTransition &&
+      !matchMedia("(prefers-reduced-motion: reduce)").matches
+    )
+      document.startViewTransition(apply);
+    else apply();
+  };
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [library, setLibrary] = useState<LibraryEntry[]>([]);
@@ -468,7 +478,7 @@ function App() {
             </button>
           </span>
         </header>
-        <main id="main-content">
+        <main id="main-content" key={page}>
           {error && (
             <div className="message error" role="alert">
               <span>{error}</span>

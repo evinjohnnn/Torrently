@@ -84,7 +84,9 @@
   --r-md: 16px;
   --r-sm: 12px;
   --pill: 999px;
-  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  /* strong ease-out: answers at once, settles softly */
+  --ease: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
 
   /* legacy tokens still read by component markup */
   --muted: var(--text-3);
@@ -3253,4 +3255,108 @@ footer > span {
 .app-shell .player-panel .fine-print {
   margin-top: 12px;
   padding: 0;
+}
+
+/* ───────── Motion ─────────
+   Rules: press feedback on everything pressable; hover lifts only where a
+   pointer can hover; occasional arrivals (page, player, banners) fade and
+   rise; anything repeated many times a minute stays instant. */
+
+/* press feedback: the control gives under the finger */
+.app-shell :is(
+    .button,
+    .round-button,
+    .nav-item,
+    .icon-button,
+    .check-now,
+    .sort-button,
+    .pager-number,
+    .play-button,
+    .dash-tile,
+    .text-button
+  ) {
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform 160ms var(--ease),
+    background-color 200ms var(--ease),
+    border-color 200ms var(--ease),
+    color 200ms var(--ease),
+    box-shadow 200ms var(--ease),
+    opacity 200ms var(--ease);
+}
+.app-shell
+  :is(
+    .button,
+    .round-button,
+    .nav-item,
+    .icon-button,
+    .check-now,
+    .sort-button,
+    .pager-number,
+    .play-button,
+    .text-button
+  ):active:not(:disabled) {
+  transform: scale(0.96);
+}
+.app-shell .dash-tile:active {
+  transform: scale(0.98);
+}
+/* rows and the red health third press by deepening, not shrinking */
+.app-shell :is(.folder-button, .library-open, .hc-open) {
+  -webkit-tap-highlight-color: transparent;
+}
+.app-shell .hc-open:active {
+  background: rgba(223, 94, 85, 0.12);
+}
+.app-shell .library-row:active {
+  background: var(--hover);
+}
+
+/* hover lifts only where there is a real hover */
+@media not all and (hover: hover) and (pointer: fine) {
+  .app-shell .nav-item:hover,
+  .app-shell .dash-tile:hover {
+    transform: none;
+  }
+}
+
+/* a page arrives: brief, small, never blocking */
+.app-shell main {
+  animation: page-in 220ms var(--ease);
+}
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+/* the player opens out of the page it belongs to */
+.app-shell .player-panel {
+  animation: panel-in 260ms var(--ease);
+  transform-origin: 50% 0;
+}
+@keyframes panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+}
+
+/* banners drop in from where they sit */
+.app-shell .message {
+  animation: drop-in 220ms var(--ease);
+}
+@keyframes drop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+/* theme switch: one calm crossfade of the whole screen */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 320ms;
+  animation-timing-function: ease;
 }
