@@ -8,10 +8,12 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type CSSProperties,
   type FormEvent,
   type KeyboardEvent,
+  type ReactNode,
 } from "react";
-import { flushSync } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import {
   api,
@@ -20,13 +22,13 @@ import {
   fileUrl,
   setSession,
   type Health,
+  type DiscoverItem,
   type LibraryEntry,
   type Progress,
   type Resource,
   type Session,
   type Storage,
   type TorrentFile,
-  type ActivityItem,
 } from "./api";
 import { Icon, type IconName } from "./icons";
 import { AppBackdrop } from "./AppBackdrop";
@@ -63,7 +65,6 @@ const limitLabels: Record<string, string> = {
   cacheBytes: "Cache limit",
   minFreeBytes: "Reserved free space",
 };
-const INTRO_KEY = "torrently.intro.dismissed";
 type Theme = "light" | "dark";
 const THEME_KEY = "torrently.theme";
 function initialTheme(): Theme {
@@ -151,26 +152,7 @@ function App() {
   const [busy, setBusy] = useState(false);
   const [busyMessage, setBusyMessage] = useState("");
   const [health, setHealth] = useState<Health | null>(null);
-  const [checks, setChecks] = useState<HealthCheck[]>([]);
-  const [openedCount, setOpenedCount] = useState(0);
-  const [introHidden, setIntroHidden] = useState(() => {
-    try {
-      return localStorage.getItem(INTRO_KEY) === "1";
-    } catch {
-      return false;
-    }
-  });
-  const hideIntro = () => {
-    setIntroHidden(true);
-    try {
-      localStorage.setItem(INTRO_KEY, "1");
-    } catch {
-      // storage blocked: hidden until the page reloads
-    }
-  };
-  const [checking, setChecking] = useState(false);
   const [storage, setStorage] = useState<Storage | null>(null);
-  const [activity, setActivity] = useState<ActivityItem[] | null>(null);
   const [downloads, setDownloads] = useState<DownloadItem[]>([]);
   const operation = useRef<AbortController | null>(null);
   const currentEntry = library.find(
@@ -178,12 +160,7 @@ function App() {
   );
 
   const loadLibrary = useCallback(async () => {
-    const [saved, opened] = await Promise.all([
-      api<LibraryEntry[]>("/api/library"),
-      api<unknown[]>("/api/recent"),
-    ]);
-    setLibrary(saved);
-    setOpenedCount(opened.length);
+    setLibrary(await api<LibraryEntry[]>("/api/library"));
   }, []);
   useEffect(() => {
     const cancel = new AbortController();
@@ -211,21 +188,11 @@ function App() {
     setDownloads(session ? loadDownloads(session.user.id) : []);
   }, [session]);
   const checkHealth = useCallback(async () => {
-    setChecking(true);
-    // a check that answers at once still shows its turn
-    const shown = new Promise((resolve) => setTimeout(resolve, 600));
-    let check: HealthCheck;
     try {
-      const [value] = await Promise.all([api<Health>("/api/health"), shown]);
-      setHealth(value);
-      check = { at: Date.now(), health: value, reached: true };
-    } catch (e) {
+      setHealth(await api<Health>("/api/health"));
+    } catch {
       setHealth(null);
-      // an ApiError means the server answered, just not well
-      check = { at: Date.now(), health: null, reached: e instanceof ApiError };
     }
-    setChecks((list) => [...list, check].slice(-HEARTBEAT_LENGTH));
-    setChecking(false);
   }, []);
   useEffect(() => {
     if (!session) return;
@@ -238,27 +205,6 @@ function App() {
     void api<Storage>("/api/admin/storage")
       .then(setStorage)
       .catch((e) => setError(message(e)));
-  }, [page, session]);
-  // the dashboard's disk and activity panels: administrators only, quietly
-  useEffect(() => {
-    if (page !== "open" || !session) return;
-    const update = () =>
-      void api<ActivityItem[]>("/api/activity")
-        .then(setActivity)
-        .catch(() => {});
-    update();
-    const timer = setInterval(update, 3000);
-    return () => clearInterval(timer);
-  }, [page, session]);
-  useEffect(() => {
-    if (page !== "open" || !session?.user.admin) return;
-    const update = () =>
-      void api<Storage>("/api/admin/storage")
-        .then(setStorage)
-        .catch(() => {});
-    update();
-    const timer = setInterval(update, 30000);
-    return () => clearInterval(timer);
   }, [page, session]);
   useEffect(() => () => operation.current?.abort(), []);
   useEffect(() => {
@@ -433,6 +379,48 @@ function App() {
     setNotice("Removed from your library.");
   }
 
+  // one shared tooltip glides between sidebar icons instead of popping a
+  // fresh one per icon; its width is measured from the label each time so it
+  // morphs to fit instead of truncating or overflowing
+  const [navTip, setNavTip] = useState<{
+    label: string;
+    top: number;
+    left: number;
+    // the label it is rolling away from, and 1 when moving down the rail
+    prev?: string;
+    dir: 1 | -1;
+  } | null>(null);
+  const [navTipWidth, setNavTipWidth] = useState(0);
+  const navTipTextRef = useRef<HTMLSpanElement>(null);
+  const navTipHideTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined,
+  );
+  useLayoutEffect(() => {
+    if (navTip && navTipTextRef.current)
+      setNavTipWidth(navTipTextRef.current.getBoundingClientRect().width);
+  }, [navTip?.label]);
+  const showNavTip = (label: string, el: HTMLElement) => {
+    clearTimeout(navTipHideTimer.current);
+    // viewport coordinates straight from the icon's own rect, so the
+    // tooltip never has to guess the rail's flex-box width
+    const rect = el.getBoundingClientRect();
+    const top = rect.top + rect.height / 2;
+    setNavTip((cur) =>
+      cur?.label === label
+        ? cur
+        : {
+            label,
+            top,
+            left: rect.right + 14,
+            prev: cur?.label,
+            dir: cur && top < cur.top ? -1 : 1,
+          },
+    );
+  };
+  const hideNavTip = () => {
+    navTipHideTimer.current = setTimeout(() => setNavTip(null), 80);
+  };
+
   if (booting)
     return (
       <div className="boot">
@@ -472,7 +460,8 @@ function App() {
   return (
     <div
       // a playing video gets the page to itself: the page scrolls normally
-      className={`app-shell ${page === "resource" && selected ? "" : "fit"}`}
+      // the open page scrolls like a catalogue; the others hold to one screen
+      className={`app-shell ${page === "open" || (page === "resource" && selected) ? "" : "fit"}`}
     >
       <aside className="sidebar">
         <nav aria-label="Main navigation">
@@ -481,8 +470,11 @@ function App() {
             <button
               key={item.id}
               className={`nav-item ${item.id === "settings" ? "nav-settings" : ""} ${page === item.id ? "active" : ""}`}
-              title={item.label}
               onClick={() => navigate(item.id)}
+              onMouseEnter={(e) => showNavTip(item.label, e.currentTarget)}
+              onFocus={(e) => showNavTip(item.label, e.currentTarget)}
+              onMouseLeave={hideNavTip}
+              onBlur={hideNavTip}
             >
               <Icon name={item.icon} size={19} />
               <span className="nav-label">{item.label}</span>
@@ -498,8 +490,15 @@ function App() {
                 ? "Switch to light theme"
                 : "Switch to dark theme"
             }
-            title={theme === "dark" ? "Light theme" : "Dark theme"}
             onClick={toggleTheme}
+            onMouseEnter={(e) =>
+              showNavTip(theme === "dark" ? "Light" : "Dark", e.currentTarget)
+            }
+            onFocus={(e) =>
+              showNavTip(theme === "dark" ? "Light" : "Dark", e.currentTarget)
+            }
+            onMouseLeave={hideNavTip}
+            onBlur={hideNavTip}
           >
             <Icon name={theme === "dark" ? "sun" : "moon"} size={18} />
             <span className="nav-label">
@@ -509,11 +508,50 @@ function App() {
           <button
             className="nav-item nav-exit"
             aria-label="Sign out"
-            title="Sign out"
             onClick={signOut}
+            onMouseEnter={(e) => showNavTip("Sign out", e.currentTarget)}
+            onFocus={(e) => showNavTip("Sign out", e.currentTarget)}
+            onMouseLeave={hideNavTip}
+            onBlur={hideNavTip}
           >
             <Icon name="logout" size={18} />
           </button>
+          {navTip &&
+            createPortal(
+              // a portal, not a child of .sidebar: the sidebar's own
+              // backdrop-filter makes it a containing block for anything
+              // position:fixed inside it, which would hijack these
+              // viewport coordinates
+              <div
+                className="nav-tip"
+                aria-hidden="true"
+                style={{
+                  top: navTip.top,
+                  left: navTip.left,
+                  width: navTipWidth || undefined,
+                  ["--dir" as string]: navTip.dir,
+                }}
+              >
+                {navTip.prev && (
+                  <span
+                    key={`${navTip.prev}>${navTip.label}`}
+                    className="nav-tip-text nav-tip-out"
+                  >
+                    {navTip.prev}
+                  </span>
+                )}
+                <span
+                  key={navTip.label}
+                  ref={navTipTextRef}
+                  className={
+                    navTip.prev ? "nav-tip-text nav-tip-roll" : "nav-tip-text"
+                  }
+                >
+                  {navTip.label}
+                </span>
+              </div>,
+              document.body,
+            )}
         </nav>
       </aside>
       <div className="main-shell">
@@ -569,112 +607,24 @@ function App() {
             </div>
           )}
           {page === "open" && (
-            <>
-              <div className="dash-title">
-                <div className="page-heading">
-                  <h1>Make yourself at home.</h1>
-                </div>
-              </div>
-              <TorrentInput busy={busy} onSubmit={submit} />
-              {/* a first-run hint, gone once a torrent has been added */}
-              {!introHidden && library.length === 0 && openedCount === 0 && (
-                <div className="intro-line" role="note">
-                  <ol>
-                    <li>Add a torrent</li>
-                    <li>Pick a file</li>
-                    <li>Watch or download it through your server</li>
-                  </ol>
-                  <button
-                    className="round-button small"
-                    aria-label="Dismiss these steps"
-                    title="Dismiss"
-                    onClick={hideIntro}
-                  >
-                    <Icon name="close" size={14} />
-                  </button>
-                </div>
-              )}
-              <ServerResources
-                storage={storage}
-                admin={session.user.admin}
-                activity={activity}
-              />
-              <div className="dash-row">
-                <section className="dash-panel" aria-labelledby="recent-title">
-                  <header className="dash-head">
-                    <h2 id="recent-title">Recently downloaded</h2>
-                    <button
-                      className="round-button"
-                      aria-label="View all downloads"
-                      title="View all downloads"
-                      onClick={() => navigate("downloads")}
-                    >
-                      <Icon name="arrow" size={17} />
-                    </button>
-                  </header>
-                  {downloads.length ? (
-                    <div className="dash-table-wrap">
-                      <table className="dash-table">
-                        <thead>
-                          <tr>
-                            <th>Name</th>
-                            <th>Kind</th>
-                            <th>Requested</th>
-                            <th>
-                              <span className="sr-only">Actions</span>
-                            </th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {downloads.slice(0, 3).map((item) => {
-                            const archive = item.id.endsWith(":archive");
-                            return (
-                              <tr key={item.id}>
-                                <td className="dash-name">{item.name}</td>
-                                <td>
-                                  <span
-                                    className={`dash-pill ${archive ? "coral" : ""}`}
-                                  >
-                                    {archive ? "ZIP" : "File"}
-                                  </span>
-                                </td>
-                                <td className="muted">
-                                  {requestedAt(item.at)}
-                                </td>
-                                <td>
-                                  <a
-                                    className="round-button"
-                                    href={item.url}
-                                    download={item.name}
-                                    aria-label={`Download ${item.name} again`}
-                                    title="Download again"
-                                  >
-                                    <Icon name="download" size={16} />
-                                  </a>
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                  ) : (
-                    <Empty
-                      icon="download"
-                      title="Nothing downloaded yet"
-                      detail="Files you download from a torrent show up here."
-                      compact
-                    />
-                  )}
-                </section>
-                <ServerPanel
-                  checks={checks}
-                  checking={checking}
-                  onCheck={() => void checkHealth()}
-                  onDetails={() => navigate("settings")}
-                />
-              </div>
-            </>
+            <Discover>
+              <section className="open-intro" aria-labelledby="open-title">
+                <span className="open-badge">
+                  <Icon name="server" size={14} />
+                  Self-hosted · No torrent client needed
+                </span>
+                <h1 id="open-title">
+                  Stream &amp; download
+                  <span>torrents in your browser</span>
+                </h1>
+                <p>
+                  Paste a magnet link or infohash, or upload a .torrent file,
+                  to start watching or downloading through your own server. No
+                  torrent client required.
+                </p>
+                <TorrentInput busy={busy} onSubmit={submit} />
+              </section>
+            </Discover>
           )}
           {(page === "library" || page === "favorites") && (
             <>
@@ -1004,12 +954,17 @@ function TorrentInput({
   const input = useRef<HTMLInputElement>(null);
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (!/^magnet:\?/i.test(magnet.trim())) {
-      setError("Paste a magnet link beginning with magnet:?.");
+    const value = magnet.trim();
+    // a bare v1 infohash (hex or base32) becomes the magnet link it stands for
+    const link = /^([a-f\d]{40}|[a-z2-7]{32})$/i.test(value)
+      ? `magnet:?xt=urn:btih:${value}`
+      : value;
+    if (!/^magnet:\?/i.test(link)) {
+      setError("Paste a magnet link (magnet:?…) or a 40-character infohash.");
       return;
     }
     setError("");
-    void onSubmit(magnet);
+    void onSubmit(link);
   }
   function fileSelected(file?: File) {
     if (file && !busy) {
@@ -1019,7 +974,7 @@ function TorrentInput({
   }
   return (
     <section
-      className={`torrent-input ${dragging ? "dragging" : ""}`}
+      className={`open-bar ${dragging ? "dragging" : ""}`}
       aria-label="Open a torrent"
       onDragOver={(event) => {
         event.preventDefault();
@@ -1032,34 +987,31 @@ function TorrentInput({
         fileSelected(event.dataTransfer.files[0]);
       }}
     >
-      <div className="input-heading">
-        <div>
-          <h2>Start with a torrent</h2>
-          <p>Paste a magnet link or drop a .torrent file.</p>
-        </div>
-      </div>
       <form onSubmit={submit}>
         <label className="sr-only" htmlFor="magnet">
-          Magnet link
+          Magnet link or infohash
         </label>
         <div className="magnet-field">
+          <span className="magnet-lead" aria-hidden="true">
+            <Icon name="search" size={17} />
+          </span>
           <input
             id="magnet"
             type="text"
             value={magnet}
             onChange={(event) => setMagnet(event.target.value)}
-            placeholder="magnet:?xt=urn:btih:…"
+            placeholder="Magnet link or infohash…"
             autoComplete="off"
             spellCheck="false"
             disabled={busy}
           />
           <button
-            className={`button ${magnet.trim() ? "primary" : "secondary"}`}
+            className="button primary magnet-submit"
             type="submit"
             disabled={busy}
           >
-            Open torrent
-            <Icon name="arrow" size={18} />
+            Open
+            <Icon name="arrow" size={16} />
           </button>
         </div>
         {error && (
@@ -1068,30 +1020,30 @@ function TorrentInput({
           </p>
         )}
       </form>
-      <div className="upload-line">
-        <button
-          className="text-button"
-          disabled={busy}
-          onClick={() => input.current?.click()}
-        >
-          <Icon name="upload" size={17} />
-          Upload a .torrent file
-        </button>
-        <span>
-          or drag it anywhere here <span className="dot-divider">·</span> up to
-          2 MB
-        </span>
-        <input
-          ref={input}
-          type="file"
-          accept=".torrent,application/x-bittorrent"
-          hidden
-          onChange={(event) => {
-            fileSelected(event.target.files?.[0]);
-            event.target.value = "";
-          }}
-        />
+      <div className="or-divider" aria-hidden="true">
+        or
       </div>
+      <button
+        type="button"
+        className="drop-zone"
+        disabled={busy}
+        onClick={() => input.current?.click()}
+      >
+        <span>
+          <strong>Drop a .torrent file here</strong> or click to browse
+        </span>
+        <small>Up to 2 MB</small>
+      </button>
+      <input
+        ref={input}
+        type="file"
+        accept=".torrent,application/x-bittorrent"
+        hidden
+        onChange={(event) => {
+          fileSelected(event.target.files?.[0]);
+          event.target.value = "";
+        }}
+      />
     </section>
   );
 }
@@ -1597,374 +1549,6 @@ function DownloadsList({
     </>
   );
 }
-// ── Disk space and what the server is doing right now ──
-/** Disk figures to two decimals where a rounding would hide gigabytes. */
-function preciseBytes(value: number) {
-  if (value >= 1e12)
-    return `${(value / 1e12).toFixed(value >= 1e13 ? 1 : 2).replace(/\.?0+$/, "")} TB`;
-  return bytes(value);
-}
-/** "40 s left", "12 min left", "1 h 5 min left" */
-function timeLeft(seconds: number) {
-  if (!Number.isFinite(seconds) || seconds <= 0) return "";
-  if (seconds < 60) return `${Math.ceil(seconds)} s left`;
-  const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `${minutes} min left`;
-  return `${Math.floor(minutes / 60)} h ${minutes % 60} min left`;
-}
-function ServerResources({
-  storage,
-  admin,
-  activity,
-}: {
-  storage: Storage | null;
-  admin: boolean;
-  activity: ActivityItem[] | null;
-}) {
-  return (
-    <div className="dash-row res-row">
-      {admin ? (
-        <DiskGlance storage={storage} />
-      ) : (
-        <section className="dash-panel res-note" aria-label="Disk space">
-          <Icon name="server" size={17} />
-          <p>Disk space is visible to the server's administrator.</p>
-        </section>
-      )}
-      <ActiveNow items={activity} />
-    </div>
-  );
-}
-function DiskGlance({ storage }: { storage: Storage | null }) {
-  if (!storage)
-    return (
-      <section className="dash-panel disk-glance" aria-labelledby="disk-title">
-        <header className="dash-head">
-          <h2 id="disk-title">Disk space</h2>
-        </header>
-        <p className="muted">Reading disk space…</p>
-      </section>
-    );
-  const used = Math.max(0, storage.total - storage.free);
-  const torrents = Math.min(storage.cacheBytes ?? 0, used);
-  const pct = (n: number) => `${(n / (storage.total || 1)) * 100}%`;
-  const [value, unit] = preciseBytes(storage.free).split(" ");
-  const reserve = storage.limits?.minFreeBytes;
-  const low =
-    typeof reserve === "number" && storage.free < Math.max(reserve * 5, 100e9);
-  return (
-    <section
-      className={`dash-panel disk-glance ${low ? "low" : ""}`}
-      aria-labelledby="disk-title"
-    >
-      <header className="dash-head">
-        <h2 id="disk-title">Disk space</h2>
-      </header>
-      <p className="glance-big">
-        {value}
-        <small>{unit}</small>
-      </p>
-      <p className="glance-cap">
-        available of {preciseBytes(storage.total)}
-        {low && typeof reserve === "number" && (
-          <> · new torrents need {bytes(reserve)} free</>
-        )}
-      </p>
-      <div
-        className="glance-bar"
-        role="img"
-        aria-label={`${bytes(torrents)} torrents, ${bytes(used - torrents)} other files, ${preciseBytes(storage.free)} free`}
-      >
-        <span className="torrents" style={{ width: pct(torrents) }} />
-        <span className="other" style={{ width: pct(used - torrents) }} />
-      </div>
-      <ul className="glance-key">
-        <li className="torrents">Torrents {bytes(torrents)}</li>
-        <li className="other">Other {bytes(used - torrents)}</li>
-      </ul>
-    </section>
-  );
-}
-function ActiveNow({ items }: { items: ActivityItem[] | null }) {
-  const shown = (items ?? []).slice(0, 3);
-  return (
-    <section className="dash-panel active-now" aria-labelledby="active-title">
-      <header className="dash-head">
-        <h2 id="active-title">Active now</h2>
-        {shown.length > 0 && <span className="live-pill">Live</span>}
-      </header>
-      {shown.length ? (
-        <ul className="active-items">
-          {shown.map((item) => {
-            const progress =
-              item.kind === "download" && item.total
-                ? Math.min(1, item.done / item.total)
-                : null;
-            const left =
-              progress !== null && item.rate > 0 && item.total
-                ? timeLeft((item.total - item.done) / item.rate)
-                : "";
-            return (
-              <li key={item.id}>
-                <span className="active-icon" aria-hidden="true">
-                  <Icon
-                    name={item.kind === "download" ? "download" : "play"}
-                    size={15}
-                  />
-                </span>
-                <span className="active-main">
-                  <span className="active-name" title={item.name}>
-                    {item.name}
-                  </span>
-                  {progress !== null && (
-                    <span
-                      className="active-progress"
-                      role="progressbar"
-                      aria-label={`${item.name} downloaded`}
-                      aria-valuenow={Math.round(progress * 100)}
-                      aria-valuemin={0}
-                      aria-valuemax={100}
-                    >
-                      <span style={{ transform: `scaleX(${progress})` }} />
-                    </span>
-                  )}
-                </span>
-                <span className="active-meta">
-                  <span>
-                    {item.rate > 0 ? `${bytes(item.rate)}/s` : "Waiting"}
-                  </span>
-                  <small>
-                    {progress !== null
-                      ? left || `${Math.round(progress * 100)}%`
-                      : "Streaming"}
-                  </small>
-                </span>
-              </li>
-            );
-          })}
-        </ul>
-      ) : (
-        <p className="active-empty">
-          {items === null
-            ? "Checking…"
-            : "Nothing is downloading or streaming right now."}
-        </p>
-      )}
-    </section>
-  );
-}
-
-// ── Your server: the last few health checks, then what each part is doing ──
-interface HealthCheck {
-  at: number;
-  health: Health | null;
-  /** the server answered, even if with an error */
-  reached: boolean;
-}
-const HEARTBEAT_LENGTH = 24;
-const shortNames: Record<string, string> = {
-  Application: "App",
-  "Torrent engine": "Engine",
-};
-const healthy = (value: string | boolean | undefined) =>
-  value === "ok" || value === true;
-const checkOk = (check: HealthCheck) => check.health?.status === "ok";
-/** what is wrong, in one phrase, and what it means */
-function diagnose(check: HealthCheck): { title: string; why: string } | null {
-  const h = check.health;
-  if (!h)
-    return check.reached
-      ? {
-          title: "Server error",
-          why: "Your server answered with an error, so your library may not load until it recovers.",
-        }
-      : {
-          title: "Can't reach server",
-          why: "This browser can't reach your server. Check that it's running and that you're online.",
-        };
-  if (!healthy(h.database))
-    return {
-      title: "Database not answering",
-      why: "Your library can't load or save until the database is back.",
-    };
-  if (h.upstream === "unconfigured")
-    return {
-      title: "Engine not configured",
-      why: "Torrents can't open until the engine is set up in the server's configuration.",
-    };
-  if (!healthy(h.upstream))
-    return {
-      title: "Engine unavailable",
-      why: "The engine isn't answering. Torrents can't open until it's back.",
-    };
-  return null;
-}
-const minutes = (ms: number) => Math.floor(ms / 60000);
-function since(ms: number) {
-  const s = Math.max(0, Math.round(ms / 1000));
-  if (s < 3) return "just now";
-  if (s < 60) return `${s}s ago`;
-  return `${minutes(ms)} min ago`;
-}
-/** "Checked 14s ago", kept current */
-function CheckedAgo({ at }: { at?: number }) {
-  const [, tick] = useState(0);
-  useEffect(() => {
-    const timer = setInterval(() => tick((n) => n + 1), 1000);
-    return () => clearInterval(timer);
-  }, []);
-  if (!at) return null;
-  return <span className="muted">Checked {since(Date.now() - at)}</span>;
-}
-function ServerPanel({
-  checks,
-  checking,
-  onCheck,
-  onDetails,
-}: {
-  checks: HealthCheck[];
-  checking: boolean;
-  onCheck: () => void;
-  onDetails: () => void;
-}) {
-  const last = checks[checks.length - 1];
-  const problem = last ? diagnose(last) : null;
-  // how long the current state has held: back to the first check that agrees
-  let streak = checks.length - 1;
-  while (streak > 0 && checkOk(checks[streak - 1]) === checkOk(last)) streak--;
-  const held = last ? minutes(last.at - checks[streak].at) : 0;
-  const headline = !last
-    ? "Checking…"
-    : problem
-      ? problem.title + (held >= 1 ? ` for ${held} min` : "")
-      : held >= 1
-        ? `Healthy for ${held} min`
-        : "Healthy";
-  const failed = checks.filter((check) => !checkOk(check)).length;
-  const h = last?.health;
-  // a part the app can't see (server unreachable) is unknown, not failed
-  type Tone = "ok" | "bad" | "wait" | "unknown";
-  const state = (ok: boolean, word: string): [Tone, string] =>
-    ok ? ["ok", "Running"] : ["bad", word];
-  const cells: Array<[string, Tone, string]> = !last
-    ? ["Application", "Torrent engine", "Database"].map((name) => [
-        name,
-        "wait",
-        "Checking",
-      ])
-    : [
-        ["Application", ...state(last.reached, "Not reachable")],
-        [
-          "Torrent engine",
-          ...(h
-            ? state(
-                healthy(h.upstream),
-                h.upstream === "unconfigured"
-                  ? "Not configured"
-                  : "Not answering",
-              )
-            : (["unknown", "Unknown"] as [Tone, string])),
-        ],
-        [
-          "Database",
-          ...(h
-            ? state(healthy(h.database), "Not answering")
-            : last.reached
-              ? (["bad", "Not answering"] as [Tone, string])
-              : (["unknown", "Unknown"] as [Tone, string])),
-        ],
-      ];
-  const oldest = checks[0];
-  return (
-    <section
-      className="dash-panel dash-overview server-panel"
-      aria-labelledby="server-title"
-    >
-      <header className="dash-head">
-        <h2 id="server-title">Your server</h2>
-        <button
-          className="check-now"
-          onClick={onCheck}
-          disabled={checking}
-          data-busy={checking}
-          aria-label={
-            checking ? "Checking your server" : "Check your server now"
-          }
-        >
-          <span className="check-icon">
-            <Icon name="refresh" size={14} />
-          </span>
-          {checking ? "Checking…" : "Check now"}
-        </button>
-      </header>
-      <p className="hb-state" role="status">
-        <strong className={!last ? "wait" : problem ? "bad" : "ok"}>
-          {headline}
-        </strong>
-        <CheckedAgo at={last?.at} />
-      </p>
-      <ol
-        className="hb-strip"
-        role="img"
-        aria-label={
-          checks.length
-            ? `Last ${checks.length} checks: ${checks.length - failed} healthy, ${failed} with problems.`
-            : "No checks yet."
-        }
-      >
-        {Array.from({ length: HEARTBEAT_LENGTH }, (_, i) => {
-          const check = checks[i - (HEARTBEAT_LENGTH - checks.length)];
-          return (
-            <li
-              key={i}
-              className={!check ? "slot-idle" : checkOk(check) ? "ok" : "bad"}
-              title={
-                check
-                  ? `${new Date(check.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })} · ${diagnose(check)?.title ?? "Healthy"}`
-                  : undefined
-              }
-            />
-          );
-        })}
-      </ol>
-      <div className="hb-scale" aria-hidden="true">
-        <span>{oldest ? since(Date.now() - oldest.at) : ""}</span>
-        <span>now</span>
-      </div>
-      {/* one bar, three thirds; a failing third widens and carries its fix */}
-      {/* three equal thirds; a failing third turns red and opens connection details */}
-      <ul className="hc-bar" aria-label="Health checks">
-        {cells.map(([name, tone, word]) => (
-          <li key={name} className={tone} title={`${name}: ${word}`}>
-            {tone === "bad" ? (
-              <button
-                className="hc-open"
-                onClick={onDetails}
-                aria-label={`${name}: ${word}. Open connection details`}
-              >
-                {shortNames[name] ?? name}
-              </button>
-            ) : (
-              <>
-                <span className="hc-name">{shortNames[name] ?? name}</span>
-                <span className="sr-only">: {word}</span>
-              </>
-            )}
-          </li>
-        ))}
-      </ul>
-      {problem && <p className="hc-why">{problem.why}</p>}
-      <p className="privacy-note">
-        <Icon name="server" size={15} />
-        <span>
-          Files travel through your server. Its IP address participates in the
-          torrent swarm.
-        </span>
-      </p>
-    </section>
-  );
-}
-
 function LibraryView(props: {
   entries: LibraryEntry[];
   onOpen: (id: string) => void;
@@ -2041,6 +1625,198 @@ function LibraryView(props: {
     </>
   );
 }
+const resumeAt = (seconds: number) =>
+  `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
+const discoverLists = [
+  { id: "trending", label: "Trending now" },
+  { id: "top_rated", label: "Top rated" },
+  { id: "now_playing", label: "In theaters" },
+] as const;
+type DiscoverList = (typeof discoverLists)[number]["id"];
+const tmdbPage = (movie: DiscoverItem) =>
+  `https://www.themoviedb.org/movie/${movie.id}`;
+// a billboard of this week's top movie with the torrent bar in it, then
+// poster rows; without TMDB it is just the heading and the bar
+function Discover({ children }: { children: ReactNode }) {
+  const [rows, setRows] = useState<
+    Partial<Record<DiscoverList, DiscoverItem[] | "failed">>
+  >({});
+  useEffect(() => {
+    const cancel = new AbortController();
+    for (const { id } of discoverLists)
+      api<DiscoverItem[]>(`/api/discover/${id}`, {}, cancel.signal)
+        .then((items) => setRows((now) => ({ ...now, [id]: items })))
+        .catch(() => {
+          if (!cancel.signal.aborted)
+            setRows((now) => ({ ...now, [id]: "failed" }));
+        });
+    return () => cancel.abort();
+  }, []);
+  const [backdropReady, setBackdropReady] = useState(false);
+  const trending = rows.trending;
+  const hero = Array.isArray(trending)
+    ? trending.find((movie) => movie.backdrop)
+    : undefined;
+  return (
+    <div className="discover">
+      {children}
+      {/* this week's top movie; an empty dark frame holds its place while
+          the list loads, and nothing shows if TMDB is off */}
+      {(trending === undefined || hero) && (
+        <section
+          className={`billboard ${backdropReady ? "ready" : ""}`}
+          aria-label={hero ? `Featured: ${hero.title}` : "Loading featured movie"}
+          aria-busy={!hero}
+        >
+          {hero && (
+            <>
+              <img
+                className="billboard-img"
+                src={`/api/image/w1280/${hero.backdrop}`}
+                alt=""
+                onLoad={() => setBackdropReady(true)}
+              />
+              <div className="billboard-body">
+                <span className="billboard-kicker">#1 trending this week</span>
+                <h2 className="billboard-title">{hero.title}</h2>
+                <p className="billboard-meta">
+                  <span className="billboard-rating">
+                    <Icon name="star" size={13} />
+                    {hero.rating.toFixed(1)}
+                  </span>
+                  {hero.year && <span>{hero.year}</span>}
+                  <a href={tmdbPage(hero)} target="_blank" rel="noreferrer">
+                    More info
+                    <Icon name="arrow" size={14} />
+                  </a>
+                </p>
+                {hero.overview && (
+                  <p className="billboard-overview">{hero.overview}</p>
+                )}
+              </div>
+            </>
+          )}
+        </section>
+      )}
+      {discoverLists.map(({ id, label }) =>
+        rows[id] === "failed" ? null : (
+          <PosterRow
+            key={id}
+            title={label}
+            items={rows[id] as DiscoverItem[] | undefined}
+          />
+        ),
+      )}
+    </div>
+  );
+}
+function PosterRow({
+  title,
+  items,
+}: {
+  title: string;
+  items?: DiscoverItem[];
+}) {
+  const track = useRef<HTMLDivElement>(null);
+  const page = (direction: 1 | -1) =>
+    track.current?.scrollBy({
+      left: direction * track.current.clientWidth * 0.9,
+      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? "auto"
+        : "smooth",
+    });
+  return (
+    <section className="poster-row" aria-label={title}>
+      <h2>{title}</h2>
+      <div className="poster-row-frame">
+        <button
+          className="poster-row-arrow prev"
+          aria-label={`Scroll ${title} back`}
+          onClick={() => page(-1)}
+        >
+          <Icon name="chevron" size={22} />
+        </button>
+        <div className="poster-row-track" ref={track} aria-busy={!items}>
+          {items
+            ? items.map((movie) => (
+                <a
+                  key={movie.id}
+                  className="open-card"
+                  href={tmdbPage(movie)}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <Poster
+                    title={movie.title}
+                    year={movie.year}
+                    src={`/api/image/w342/${movie.poster}`}
+                  >
+                    <span className="poster-rating">
+                      <Icon name="star" size={11} />
+                      {movie.rating.toFixed(1)}
+                    </span>
+                  </Poster>
+                  <span className="open-card-text">
+                    <strong>{movie.title}</strong>
+                    <small>{movie.year ?? "Upcoming"}</small>
+                  </span>
+                </a>
+              ))
+            : Array.from({ length: 7 }, (_, i) => (
+                <span key={i} className="open-card skeleton" aria-hidden="true">
+                  <span className="poster" />
+                </span>
+              ))}
+        </div>
+        <button
+          className="poster-row-arrow next"
+          aria-label={`Scroll ${title} forward`}
+          onClick={() => page(1)}
+        >
+          <Icon name="chevron" size={22} />
+        </button>
+      </div>
+    </section>
+  );
+}
+function Poster({
+  title,
+  year,
+  src,
+  children,
+}: {
+  title: string;
+  year?: string;
+  src: string;
+  children?: ReactNode;
+}) {
+  let hash = 0;
+  for (const char of title) hash = (hash * 31 + char.charCodeAt(0)) | 0;
+  const hue = Math.abs(hash) % 360;
+  const [real, setReal] = useState(false);
+  return (
+    <span
+      className={`poster ${real ? "has-image" : ""}`}
+      style={
+        {
+          "--h": hue,
+          "--h2": (hue + 30 + (Math.abs(hash >> 9) % 70)) % 360,
+        } as CSSProperties
+      }
+    >
+      <img
+        className="poster-img"
+        src={src}
+        alt=""
+        loading="lazy"
+        onLoad={() => setReal(true)}
+      />
+      {year && <span className="poster-year">{year}</span>}
+      <span className="poster-title">{title}</span>
+      {children}
+    </span>
+  );
+}
 function LibraryList({
   entries,
   onOpen,
@@ -2066,7 +1842,7 @@ function LibraryList({
             <strong>{entry.name}</strong>
             <small>
               {entry.progress
-                ? `Resume at ${Math.floor(entry.progress.position / 60)}:${String(Math.floor(entry.progress.position % 60)).padStart(2, "0")}`
+                ? `Resume at ${resumeAt(entry.progress.position)}`
                 : "Saved torrent"}
               <span className="dot-divider">·</span>
               {new Date(entry.updatedAt).toLocaleDateString(undefined, {

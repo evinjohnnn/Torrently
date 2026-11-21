@@ -11,6 +11,7 @@ export function configuration(env: NodeJS.ProcessEnv = process.env) {
       PUBLIC_ORIGIN: z.string().url().default("http://localhost:3000"),
       WEBTOR_URL: z.string().url().default("http://127.0.0.1:8080"),
       WEBTOR_API_KEY: z.string().default(""),
+      TMDB_API_KEY: z.string().default(""),
       DATABASE_URL: z.string().default(""),
       DATA_DIR: z.string().default(".data"),
       CACHE_DIR: z.string().default(""),

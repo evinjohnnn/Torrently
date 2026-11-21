@@ -40,3 +40,14 @@ export interface Playback {
 }
 export type Response<T> =
   { data: T } | { error: { code: string; message: string } };
+/** A TMDB movie on the open page (GET /api/discover/:list). */
+export interface DiscoverItem {
+  id: number;
+  title: string;
+  year?: string;
+  rating: number;
+  overview: string;
+  /** image file names for GET /api/image/:size/:file */
+  poster: string;
+  backdrop?: string;
+}

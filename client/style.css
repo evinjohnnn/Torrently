@@ -301,7 +301,6 @@ textarea::placeholder {
 
 .sidebar,
 .topbar,
-.torrent-input,
 .library-list,
 .empty,
 .table-wrap,
@@ -495,6 +494,81 @@ body:has(.app-shell) {
   background: var(--fill-ink);
   border-color: var(--fill-ink);
   color: var(--on-text);
+}
+/* the sidebar's single floating tooltip: it stays mounted while any icon is
+   hovered or focused, so moving between icons glides and resizes instead of
+   one tooltip popping out and another popping in */
+.nav-tip {
+  position: fixed;
+  top: 0;
+  left: 0;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* content-box: the inline width is the measured label, padding goes outside it */
+  box-sizing: content-box;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: var(--pill);
+  background: var(--fill-ink);
+  color: var(--on-text);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 40;
+  box-shadow:
+    var(--glass-drop),
+    0 8px 20px -8px rgba(0, 0, 0, 0.35);
+  transition:
+    top 260ms var(--ease),
+    left 260ms var(--ease),
+    width 260ms var(--ease);
+  animation: nav-tip-pop 160ms ease-out;
+}
+.nav-tip-text {
+  display: inline-block;
+  animation: nav-tip-text-in 140ms ease-out;
+}
+/* moving between icons rolls the label like a scroll wheel: the old name
+   exits one way while the new one enters from the other, following --dir */
+.nav-tip-roll {
+  animation: nav-tip-roll-in 260ms var(--ease) both;
+}
+.nav-tip-out {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: nav-tip-roll-out 260ms var(--ease) forwards;
+}
+@keyframes nav-tip-roll-in {
+  from {
+    opacity: 0;
+    transform: translateY(calc(var(--dir) * 22px));
+    filter: blur(2px);
+  }
+}
+@keyframes nav-tip-roll-out {
+  to {
+    opacity: 0;
+    transform: translateY(calc(var(--dir) * -22px));
+    filter: blur(2px);
+  }
+}
+@keyframes nav-tip-pop {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes nav-tip-text-in {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
 }
 .round-button {
   position: relative;
@@ -831,41 +905,6 @@ main {
 }
 
 /* ───────── Open torrent ───────── */
-
-.torrent-input {
-  position: relative;
-  border-radius: var(--r-xl);
-  padding: 32px;
-  transition:
-    border-color 200ms var(--ease),
-    background-color 200ms var(--ease);
-}
-.torrent-input > * {
-  position: relative;
-}
-.torrent-input.dragging {
-  border: 1px dashed var(--accent-text);
-  background:
-    linear-gradient(180deg, rgba(110, 124, 58, 0.16), rgba(110, 124, 58, 0.04)),
-    var(--glass-fill);
-}
-.input-heading {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  margin-bottom: 24px;
-}
-.input-heading h2 {
-  font-size: 19px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  margin: 0 0 4px;
-}
-.input-heading p {
-  font-size: 14px;
-  color: var(--text-3);
-  margin: 0;
-}
 .magnet-field {
   display: flex;
   gap: 8px;
@@ -891,16 +930,564 @@ main {
 .magnet-field:focus-within {
   border-color: rgb(var(--ink-rgb) / 0.4);
 }
-.upload-line {
+.open-bar {
   display: flex;
+  flex-direction: column;
   gap: 14px;
-  align-items: center;
-  margin-top: 18px;
-  padding-left: 6px;
+  width: 100%;
 }
-.upload-line > span {
+/* the first screen is the intro alone, centered in the room under the
+   topbar; the billboard and rows wait below the fold */
+.open-intro {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  min-height: calc(100svh - 130px);
+  padding: 24px 0;
+  text-align: center;
+}
+@media (max-width: 760px) {
+  .open-intro {
+    min-height: calc(100svh - 220px);
+  }
+}
+.open-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 13px;
+  border-radius: var(--pill);
+  border: 1px solid var(--rim-soft);
+  background: var(--panel-fill);
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+.open-intro h1 {
+  margin: 0;
+  font-family: var(--font-logo);
+  font-weight: 900;
+  font-size: clamp(34px, 7.2cqi, 78px);
+  line-height: 1;
+  text-wrap: balance;
+}
+.open-intro h1 span {
+  display: block;
+  color: var(--blue);
+}
+.open-intro > p {
+  max-width: 56ch;
+  margin: 0;
+  font-size: clamp(14.5px, 1.7cqi, 17px);
+  line-height: 1.55;
+  color: var(--text-3);
+}
+.open-intro .open-bar {
+  width: min(640px, 100%);
+  margin-top: 10px;
+}
+.magnet-lead {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  color: var(--text-3);
+}
+.magnet-field .magnet-submit {
+  flex: none;
+  min-height: 40px;
+  padding: 0 18px;
+}
+.or-divider {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 11.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.or-divider::before,
+.or-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--rim-soft);
+}
+.drop-zone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 26px 16px;
+  border: 1.5px dashed rgb(var(--ink-rgb) / 0.25);
+  border-radius: var(--r-lg);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  transition:
+    border-color 160ms var(--ease),
+    background-color 160ms var(--ease);
+}
+.drop-zone strong {
+  font-weight: 600;
+  color: var(--blue);
+}
+.drop-zone small {
+  padding: 2px 10px;
+  border-radius: var(--pill);
+  background: rgb(var(--ink-rgb) / 0.07);
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+.drop-zone:hover:not(:disabled),
+.open-bar.dragging .drop-zone {
+  border-color: var(--blue);
+  background: rgb(var(--ink-rgb) / 0.03);
+}
+.drop-zone:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+/* ───────── Discover: a billboard, then poster rows ───────── */
+
+/* sized by the room beside the rail, not the window, so the rows keep
+   their rhythm whether the sidebar is a rail or a bottom dock */
+.discover {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 30px;
+}
+/* no frame: the still sits to the right and dissolves into the page on
+   every side, and the copy reads on the page itself in theme colors */
+.billboard {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  min-height: clamp(400px, 62vh, 640px);
+  color: var(--text);
+}
+.billboard-img {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: -1;
+  width: 74%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
+  opacity: 0;
+  transform: scale(1.04);
+  -webkit-mask-image:
+    linear-gradient(90deg, transparent 0%, #000 42%, #000 90%, transparent 100%),
+    linear-gradient(0deg, transparent 0%, #000 28%, #000 82%, transparent 100%);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(90deg, transparent 0%, #000 42%, #000 90%, transparent 100%),
+    linear-gradient(0deg, transparent 0%, #000 28%, #000 82%, transparent 100%);
+  mask-composite: intersect;
+  transition:
+    opacity 700ms var(--ease),
+    transform 1400ms var(--ease);
+}
+.billboard.ready .billboard-img {
+  opacity: 1;
+  transform: none;
+}
+.billboard-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(560px, 100%);
+  padding: clamp(8px, 2cqi, 24px) 0;
+}
+.billboard-kicker {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--blue);
+}
+.billboard-title {
+  margin: 0;
+  font-family: var(--font-logo);
+  font-weight: 900;
+  font-size: clamp(30px, 6.2cqi, 68px);
+  line-height: 1;
+  text-wrap: balance;
+}
+.billboard-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  margin: 0;
+  font-size: 14px;
+  color: var(--text-2);
+}
+.billboard-rating {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 600;
+  color: var(--text);
+}
+.billboard-rating svg {
+  color: #e0a92e;
+}
+.billboard-meta a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: var(--pill);
+  border: 1px solid var(--rim-soft);
+  background: var(--panel-fill);
+  color: var(--text);
+  text-decoration: none;
+  transition: border-color 160ms var(--ease);
+}
+.billboard-meta a:hover {
+  border-color: rgb(var(--ink-rgb) / 0.3);
+}
+.billboard-overview {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  max-width: 52ch;
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+.poster-row h2 {
+  margin: 0 0 6px;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.poster-row-frame {
+  position: relative;
+}
+.poster-row-track {
+  --n: 7;
+  --gap: 14px;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: calc((100% - (var(--n) - 1) * var(--gap)) / var(--n));
+  gap: var(--gap);
+  padding: 10px 2px 12px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+.poster-row-track::-webkit-scrollbar {
+  display: none;
+}
+/* netflix-style paging arrows over the row's ends, for mouse users */
+.poster-row-arrow {
+  position: absolute;
+  top: 10px;
+  bottom: 58px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  border: 0;
+  background: rgb(10 12 18 / 0.55);
+  color: #fff;
+  cursor: pointer;
+  opacity: 0;
+  transition:
+    opacity 180ms var(--ease),
+    background-color 160ms var(--ease);
+}
+.poster-row-arrow:hover {
+  background: rgb(10 12 18 / 0.75);
+}
+.poster-row-arrow.prev {
+  left: 0;
+  border-radius: 0 14px 14px 0;
+}
+.poster-row-arrow.prev svg {
+  transform: rotate(180deg);
+}
+.poster-row-arrow.next {
+  right: 0;
+  border-radius: 14px 0 0 14px;
+}
+.poster-row-frame:hover .poster-row-arrow,
+.poster-row-arrow:focus-visible {
+  opacity: 1;
+}
+@media (hover: none) {
+  .poster-row-arrow {
+    display: none;
+  }
+}
+@container (min-width: 1500px) {
+  .poster-row-track {
+    --n: 8;
+  }
+}
+@container (max-width: 1100px) {
+  .poster-row-track {
+    --n: 6;
+  }
+}
+@container (max-width: 900px) {
+  .poster-row-track {
+    --n: 5;
+  }
+}
+/* narrower: a part-card peeks at the edge so the row reads as scrollable */
+@container (max-width: 700px) {
+  .poster-row-track {
+    --n: 3.4;
+  }
+  .billboard-overview {
+    -webkit-line-clamp: 2;
+  }
+}
+@container (max-width: 560px) {
+  .poster-row-track {
+    --n: 2.3;
+    --gap: 10px;
+  }
+  .poster-row h2 {
+    font-size: 16px;
+  }
+  .discover {
+    gap: 22px;
+  }
+  /* the still spans the top and melts down into the copy below it */
+  .billboard {
+    align-items: flex-end;
+    min-height: 0;
+  }
+  .billboard .billboard-body {
+    padding-top: 230px;
+  }
+  .billboard-img {
+    width: 100%;
+    height: 300px;
+    object-position: center top;
+    -webkit-mask-image: linear-gradient(0deg, transparent 0%, #000 55%);
+    mask-image: linear-gradient(0deg, transparent 0%, #000 55%);
+  }
+  .poster-title {
+    font-size: 16px;
+  }
+}
+.open-card {
+  scroll-snap-align: start;
+  text-decoration: none;
+}
+.poster-rating {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: var(--pill);
+  background: rgb(0 0 0 / 0.55);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #fff;
+}
+.poster-rating svg {
+  color: #f5c84c;
+}
+.open-card.skeleton .poster {
+  background: rgb(var(--ink-rgb) / 0.07);
+  box-shadow: none;
+  animation: skeleton-pulse 1.2s ease-in-out infinite alternate;
+}
+.open-card.skeleton .poster::before,
+.open-card.skeleton .poster::after {
+  display: none;
+}
+@keyframes skeleton-pulse {
+  to {
+    opacity: 0.55;
+  }
+}
+.open-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+/* a poster drawn from the title: two hues, grain, and a dither fade that
+   darkens the bottom so the title stays legible on any color */
+.poster {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  aspect-ratio: 2 / 3;
+  padding: 14px;
+  overflow: hidden;
+  border-radius: 18px;
+  background:
+    radial-gradient(120% 70% at 15% 0%, hsl(var(--h) 75% 66% / 0.9), transparent 65%),
+    linear-gradient(165deg, hsl(var(--h) 50% 42%), hsl(var(--h2) 55% 14%));
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.12),
+    0 18px 36px -22px rgba(20, 24, 40, 0.55);
+  color: #fff;
+  transition:
+    transform 220ms var(--ease),
+    box-shadow 220ms var(--ease);
+}
+.poster::before,
+.poster::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.poster::before {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  opacity: 0.32;
+  mix-blend-mode: overlay;
+}
+.poster::after {
+  background: radial-gradient(rgb(0 0 0 / 0.55) 0.7px, transparent 1px) 0 0 / 3px 3px;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 35%, #000 95%);
+  mask-image: linear-gradient(to bottom, transparent 35%, #000 95%);
+}
+.poster > * {
+  position: relative;
+  z-index: 1;
+}
+/* the real TMDB poster, faded in over the drawn one once it has loaded */
+.poster > .poster-img {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity 320ms var(--ease);
+}
+.poster.has-image > .poster-img {
+  opacity: 1;
+}
+.poster.has-image::before,
+.poster.has-image::after,
+.poster.has-image > :is(.poster-title, .poster-year) {
+  display: none;
+}
+.poster-year {
+  position: absolute;
+  top: 12px;
+  left: 14px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  opacity: 0.8;
+}
+.poster-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+  font-family: var(--font-logo);
+  font-weight: 900;
+  font-size: 19px;
+  line-height: 1.05;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  text-shadow: 0 1px 12px rgb(0 0 0 / 0.35);
+}
+.open-card:hover .poster,
+.open-card:focus-visible .poster {
+  transform: scale(1.05);
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.18),
+    0 26px 44px -22px rgba(20, 24, 40, 0.6);
+}
+.open-card:active .poster {
+  transform: translateY(-2px) scale(0.98);
+}
+.open-card-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 2px;
+}
+.open-card strong {
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.open-card small {
+  font-size: 12px;
+  color: var(--text-3);
+}
+.open-hints {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin: 22px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.open-hints li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: var(--pill);
+  border: 1px solid var(--rim-soft);
   font-size: 12.5px;
   color: var(--text-3);
+}
+.open-bar .magnet-field {
+  align-items: center;
+  gap: 2px;
+  padding: 5px;
+  background: var(--panel-fill);
+  border-color: var(--rim-soft);
+  box-shadow:
+    var(--panel-edge),
+    0 24px 48px -36px rgba(55, 65, 95, 0.35);
+}
+:root[data-theme="dark"] .open-bar .magnet-field {
+  background: var(--panel-solid);
+}
+.open-bar .magnet-field input {
+  padding: 8px 6px;
+}
+.open-bar .error-text {
+  margin: 10px 0 0;
+  text-align: center;
 }
 .section-heading {
   display: flex;
@@ -916,23 +1503,6 @@ main {
   letter-spacing: 0.2em;
   text-transform: uppercase;
   margin: 0;
-}
-/* sits under the "Your server" heading */
-.privacy-note {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  margin: -4px 0 0;
-  color: var(--text-3);
-  font-size: 12.5px;
-  line-height: 1.5;
-}
-.privacy-note svg {
-  flex: none;
-  margin-top: 2px;
-}
-.privacy-note svg {
-  color: var(--accent-text);
 }
 
 /* ───────── Lists ───────── */
@@ -1721,9 +2291,6 @@ footer > span {
   main {
     padding-top: 60px;
   }
-  .torrent-input {
-    padding: 36px;
-  }
 }
 @media (max-width: 1100px) {
   main {
@@ -1741,10 +2308,6 @@ footer > span {
   footer {
     padding-left: 28px;
     padding-right: 28px;
-  }
-  .upload-line {
-    flex-wrap: wrap;
-    gap: 10px;
   }
 }
 @media (max-width: 760px) {
@@ -1825,6 +2388,11 @@ footer > span {
   .sidebar nav .nav-theme .nav-label {
     display: none;
   }
+  /* labels already sit under each icon in the dock, so the floating
+     tooltip (built for the vertical rail) stays hidden here */
+  .nav-tip {
+    display: none;
+  }
   .main-shell {
     margin-left: 0;
   }
@@ -1851,37 +2419,6 @@ footer > span {
   }
   .page-heading p {
     font-size: 15px;
-  }
-  .torrent-input {
-    padding: 20px;
-    border-radius: var(--r-lg);
-  }
-  .torrent-input.dragging {
-    padding: 20px;
-  }
-  .input-heading {
-    gap: 12px;
-    margin-bottom: 18px;
-  }
-  .input-heading h2 {
-    font-size: 17px;
-  }
-  .input-heading p {
-    font-size: 13px;
-  }
-  .magnet-field {
-    flex-direction: column;
-    border-radius: 20px;
-  }
-  .magnet-field input {
-    padding: 12px;
-    font-size: 13px;
-  }
-  .magnet-field .button {
-    min-height: 46px;
-  }
-  .upload-line {
-    padding-left: 2px;
   }
   .section-heading h2 {
     font-size: 11px;
@@ -2014,7 +2551,6 @@ footer > span {
 @media (prefers-reduced-transparency: reduce) {
   .sidebar,
   .topbar,
-  .torrent-input,
   .library-list,
   .empty,
   .table-wrap,
@@ -2160,24 +2696,7 @@ footer > span {
 
 /* ───────── Dashboard (the open page) ───────── */
 
-.dash-title {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 20px;
-  flex-wrap: wrap;
-  margin-bottom: 28px;
-}
-.dash-title .page-heading {
-  margin: 0;
-}
-.dash-title h1 {
-  margin-top: 0;
-  font-size: clamp(34px, 4vw, 52px);
-}
-
-.dash-panel,
-.app-shell .torrent-input {
+.dash-panel {
   margin-bottom: 20px;
   border-radius: var(--r-xl);
   background: var(--panel-fill);
@@ -2192,66 +2711,6 @@ footer > span {
   padding: 22px 24px 24px;
   min-width: 0;
 }
-.dash-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 18px;
-}
-.dash-head h2 {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-}
-
-/* bottom row */
-.dash-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
-  gap: 20px;
-}
-.dash-row .dash-panel {
-  margin-bottom: 0;
-}
-.dash-table-wrap {
-  overflow-x: auto;
-}
-.dash-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 13.5px;
-}
-.dash-table th {
-  padding: 0 10px 10px;
-  text-align: left;
-  font-family: var(--font-sans);
-  font-size: 12px;
-  font-weight: 500;
-  letter-spacing: 0;
-  text-transform: none;
-  color: var(--text-3);
-}
-.dash-table td {
-  padding: 8px 10px;
-  border-top: 1px solid var(--hairline);
-  white-space: nowrap;
-}
-.dash-table td:last-child {
-  width: 1px;
-}
-.dash-name {
-  max-width: 0;
-  width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-weight: 500;
-}
-.dash-table .round-button {
-  width: 36px;
-  height: 36px;
-}
 .dash-pill {
   display: inline-block;
   padding: 3px 10px;
@@ -2263,204 +2722,6 @@ footer > span {
 }
 .dash-pill.coral {
   background: var(--coral);
-}
-/* Your server: the heartbeat of recent checks, then each part's state */
-.dash-overview {
-  display: flex;
-  flex-direction: column;
-}
-/* Check now: a clear pill whose icon sits in an ink circle and turns while
-   the check runs */
-.check-now {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 40px;
-  padding: 4px 15px 4px 4px;
-  border-radius: var(--pill);
-  border: 1px solid var(--rim);
-  background: var(--check-fill);
-  box-shadow: var(--edge), var(--lift);
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text);
-  transition:
-    transform 160ms var(--ease),
-    background-color 200ms var(--ease);
-}
-.check-icon {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  background: var(--fill-ink);
-  color: var(--on-text);
-}
-@media (hover: hover) and (pointer: fine) {
-  .check-now:hover:not(:disabled) {
-    background: var(--check-hover);
-  }
-}
-.check-now:active:not(:disabled) {
-  transform: scale(0.96);
-}
-/* busy, not unavailable: the generic disabled fade does not apply */
-.app-shell .check-now:disabled {
-  opacity: 1;
-  cursor: default;
-}
-.check-now[data-busy="true"] {
-  color: var(--text-2);
-}
-.check-now[data-busy="true"] .check-icon svg {
-  animation: spin 0.6s linear infinite;
-}
-.hb-state {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 12px;
-  margin: 0;
-  font-size: 12.5px;
-}
-.hb-state strong {
-  font-size: 20px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-}
-.hb-state strong.ok {
-  color: var(--text);
-}
-.hb-state strong.bad {
-  color: var(--bad-ink);
-}
-.hb-state strong.wait {
-  color: var(--text-2);
-}
-/* newest check on the right; empty slots fill in as the session runs */
-.hb-strip {
-  display: flex;
-  align-items: flex-end;
-  gap: 4px;
-  height: 48px;
-  margin: 12px 0 0;
-  padding: 0;
-  list-style: none;
-}
-.hb-strip li {
-  flex: 1;
-  height: 100%;
-  border-radius: 4px;
-  background: var(--good-bar);
-}
-.hb-strip li.bad {
-  height: 46%;
-  background: var(--coral);
-}
-.hb-strip li.slot-idle {
-  height: 18%;
-  background: rgb(var(--ink-rgb) / 0.08);
-}
-.hb-strip li:last-child:not(.slot-idle) {
-  animation: hb-rise 260ms var(--ease);
-}
-@keyframes hb-rise {
-  from {
-    transform: scaleY(0.3);
-    opacity: 0;
-  }
-}
-.hb-strip li {
-  transform-origin: bottom;
-}
-.hb-scale {
-  display: flex;
-  justify-content: space-between;
-  margin-top: 5px;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--text-3);
-}
-/* one bar, three thirds: green names while healthy; a failing third
-   widens, turns red and carries its fix */
-.hc-bar {
-  display: flex;
-  margin: 12px 0 0;
-  padding: 0;
-  list-style: none;
-  border-radius: 14px;
-  overflow: hidden;
-  background: var(--glass-fill);
-  border: 1px solid var(--rim);
-  box-shadow: var(--edge), var(--lift);
-}
-.hc-bar > li {
-  flex: 1 1 0;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 40px;
-  padding: 8px 12px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--good-ink);
-  white-space: nowrap;
-}
-.hc-bar > li + li {
-  border-left: 1px solid var(--hairline);
-}
-.hc-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.hc-bar > li.unknown {
-  color: var(--text-3);
-}
-.hc-bar > li.wait {
-  color: var(--text-3);
-  animation: hc-wait 1s var(--ease) infinite alternate;
-}
-@keyframes hc-wait {
-  to {
-    opacity: 0.45;
-  }
-}
-.hc-bar > li.bad {
-  background: var(--bad-wash);
-  color: var(--bad-ink);
-}
-/* the red third is the way to the fix: the whole third is the target */
-.hc-open {
-  align-self: stretch;
-  flex: 1;
-  min-width: 0;
-  margin: -8px -12px;
-  padding: 8px 12px;
-  color: inherit;
-  font: inherit;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  text-underline-offset: 3px;
-}
-.hc-open:hover {
-  text-decoration: underline;
-}
-.hc-why {
-  margin: 10px 0 0;
-  font-size: 13px;
-  color: var(--text-2);
-}
-.server-panel .privacy-note {
-  margin-top: auto;
-  padding-top: 12px;
-}
-@media (max-width: 1100px) {
-  .dash-row {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 @media (max-width: 760px) {
   .dash-panel {
@@ -2511,46 +2772,8 @@ footer > span {
     flex: none;
     margin: 0;
   }
-  .app-shell.fit .dash-title h1 {
-    font-size: clamp(30px, 3vw, 44px);
-    margin-bottom: 8px;
-  }
-  .app-shell.fit .torrent-input {
-    padding: 18px 22px;
-  }
-  .app-shell.fit .input-heading {
-    margin-bottom: 12px;
-  }
-  .app-shell.fit .upload-line {
-    margin-top: 10px;
-  }
   .app-shell.fit .dash-panel {
     padding: 16px 20px 18px;
-  }
-  .app-shell.fit .dash-head {
-    margin-bottom: 12px;
-  }
-
-  .app-shell.fit .dash-row {
-    flex: 1 1 0;
-    min-height: 210px;
-  }
-  .app-shell.fit .dash-row .dash-panel {
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-    overflow: hidden;
-  }
-  .app-shell.fit .dash-table-wrap {
-    flex: 1;
-    min-height: 0;
-    overflow: auto;
-  }
-  .app-shell.fit .hb-strip {
-    flex: 1 1 auto;
-    height: auto;
-    min-height: 18px;
-    max-height: 72px;
   }
   .app-shell.fit footer {
     margin-top: 12px;
@@ -2565,28 +2788,8 @@ footer > span {
     padding-top: 6px;
     padding-bottom: 10px;
   }
-  .app-shell.fit .dash-title h1 {
-    font-size: clamp(28px, 2.6vw, 36px);
-    margin-bottom: 4px;
-  }
-  .app-shell.fit .torrent-input {
-    padding: 14px 20px;
-  }
-  .app-shell.fit .input-heading {
-    margin-bottom: 10px;
-  }
-  .app-shell.fit .input-heading p {
-    display: none;
-  }
   .app-shell.fit .dash-panel {
     padding: 14px 18px 14px;
-  }
-  .app-shell.fit .dash-head {
-    margin-bottom: 10px;
-  }
-
-  .app-shell.fit .dash-row {
-    min-height: 120px;
   }
   .app-shell.fit footer {
     display: none;
@@ -2878,49 +3081,6 @@ footer > span {
   }
 }
 /* laptop heights: room for the three recent rows */
-@media (min-width: 761px) and (min-height: 640px) and (max-height: 900px) {
-  .app-shell.fit .dash-row .dash-head {
-    margin-bottom: 4px;
-  }
-  .app-shell.fit .dash-table th {
-    padding-bottom: 6px;
-  }
-  .app-shell.fit .dash-table td {
-    padding-top: 4px;
-    padding-bottom: 4px;
-  }
-  .app-shell.fit .dash-table .round-button {
-    width: 28px;
-    height: 28px;
-  }
-  .app-shell.fit .dash-table td {
-    padding-top: 3px;
-    padding-bottom: 3px;
-  }
-  .app-shell.fit .dash-row .round-button {
-    width: 36px;
-    height: 36px;
-  }
-}
-@media (min-width: 761px) and (min-height: 640px) and (max-height: 900px) {
-  /* the upload link joins the heading's line */
-  .app-shell.fit .torrent-input {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    column-gap: 16px;
-  }
-  .app-shell.fit .torrent-input > .input-heading {
-    grid-area: 1 / 1;
-  }
-  .app-shell.fit .torrent-input > .upload-line {
-    grid-area: 1 / 2;
-    margin: 0 0 10px;
-  }
-  .app-shell.fit .torrent-input > form {
-    grid-area: 2 / 1 / 3 / 3;
-  }
-}
 /* the shortest laptop windows: smaller poster circles, no "How it works" heading */
 
 /* "Clear 12 downloads from this list?" asked in place of the button */
@@ -2948,28 +3108,6 @@ footer > span {
   .confirm-clear {
     flex-wrap: wrap;
     border-radius: var(--r-md);
-  }
-}
-
-@media (min-width: 761px) and (min-height: 640px) and (max-height: 900px) {
-  .app-shell.fit .hc-why,
-  .app-shell.fit .hb-scale {
-    display: none;
-  }
-  .app-shell.fit .hb-strip {
-    min-height: 18px;
-    margin-top: 8px;
-  }
-  .app-shell.fit .hc-bar {
-    margin-top: 8px;
-  }
-  .app-shell.fit .hc-bar > li {
-    min-height: 36px;
-    padding-top: 6px;
-    padding-bottom: 6px;
-  }
-  .app-shell.fit .server-panel .privacy-note {
-    padding-top: 6px;
   }
 }
 
@@ -3136,51 +3274,6 @@ footer > span {
    Rules: press feedback on everything pressable; hover lifts only where a
    pointer can hover; occasional arrivals (page, player, banners) fade and
    rise; anything repeated many times a minute stays instant. */
-
-/* press feedback: the control gives under the finger */
-.app-shell
-  :is(
-    .button,
-    .round-button,
-    .nav-item,
-    .icon-button,
-    .check-now,
-    .sort-button,
-    .pager-number,
-    .play-button,
-    .text-button
-  ) {
-  -webkit-tap-highlight-color: transparent;
-  transition:
-    transform 160ms var(--ease),
-    background-color 200ms var(--ease),
-    border-color 200ms var(--ease),
-    color 200ms var(--ease),
-    box-shadow 200ms var(--ease),
-    opacity 200ms var(--ease);
-}
-.app-shell
-  :is(
-    .button,
-    .round-button,
-    .nav-item,
-    .icon-button,
-    .check-now,
-    .sort-button,
-    .pager-number,
-    .play-button,
-    .text-button
-  ):active:not(:disabled) {
-  transform: scale(0.96);
-}
-
-/* rows and the red health third press by deepening, not shrinking */
-.app-shell :is(.folder-button, .library-open, .hc-open) {
-  -webkit-tap-highlight-color: transparent;
-}
-.app-shell .hc-open:active {
-  background: rgba(223, 94, 85, 0.12);
-}
 .app-shell .library-row:active {
   background: var(--hover);
 }
@@ -3237,13 +3330,6 @@ footer > span {
   --panel-solid: #3d455c;
   --topbar-fill: var(--panel-solid);
 }
-:root[data-theme="dark"]
-  .app-shell
-  :is(.dash-panel, .torrent-input, .player-panel, .library-list, .table-wrap) {
-  background: var(--panel-solid);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
 /* a table's pinned header row matches the panel it sits in */
 :root[data-theme="dark"] .app-shell.fit .table-wrap th {
   background: var(--panel-solid);
@@ -3275,273 +3361,4 @@ footer > span {
 
 /* ───────── First-run hint, disk space, activity ───────── */
 
-/* three steps on one line, dismissible; only until the first torrent */
-.intro-line {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin: 0 0 20px;
-  padding: 6px 6px 6px 18px;
-  border-radius: var(--pill);
-  background: var(--panel-fill);
-  box-shadow: 0 24px 48px -36px rgba(55, 65, 95, 0.35);
-}
-.intro-line ol {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 10px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  counter-reset: step;
-  font-size: 13.5px;
-  color: var(--text-2);
-}
-.intro-line li {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  counter-increment: step;
-}
-.intro-line li::before {
-  content: counter(step);
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  background: var(--fill-ink);
-  color: var(--on-text);
-  font-size: 11px;
-  font-weight: 600;
-}
-.intro-line li + li::after {
-  order: -1;
-  content: "";
-  width: 14px;
-  border-top: 1.5px dashed rgb(var(--ink-rgb) / 0.3);
-}
-.intro-line .round-button {
-  margin-left: auto;
-}
-
-/* the resources row sits between the input and the bottom row */
-.res-row {
-  margin-bottom: 20px;
-}
-.res-row .dash-panel {
-  margin-bottom: 0;
-}
-.res-note {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  color: var(--text-3);
-  font-size: 13.5px;
-}
-.res-note p {
-  margin: 0;
-}
-
-@media (max-width: 760px) {
-  .intro-line {
-    border-radius: var(--r-lg);
-    align-items: flex-start;
-  }
-}
-/* the resources row sizes to its content; the bottom row takes what is left */
-.app-shell.fit .res-row {
-  flex: none;
-  min-height: 0;
-}
-
 /* ───────── Glance: disk space and live activity ───────── */
-
-.disk-glance .dash-head,
-.active-now .dash-head {
-  margin-bottom: 6px;
-}
-.glance-big {
-  margin: 0;
-  font-family: var(--font-display);
-  font-size: 48px;
-  font-weight: 600;
-  line-height: 1;
-  letter-spacing: -0.045em;
-  font-variant-numeric: tabular-nums;
-}
-.glance-big small {
-  margin-left: 4px;
-  font-size: 20px;
-  letter-spacing: -0.02em;
-}
-.glance-cap {
-  margin: 6px 0 12px;
-  font-size: 13.5px;
-  color: var(--text-2);
-}
-.disk-glance.low .glance-big,
-.disk-glance.low .glance-cap {
-  color: var(--warn, #c8742a);
-}
-.glance-bar {
-  display: flex;
-  gap: 2px;
-  height: 6px;
-  border-radius: 3px;
-  background: rgb(var(--ink-rgb) / 0.08);
-  overflow: hidden;
-}
-.glance-bar span {
-  height: 100%;
-  transition: width 400ms var(--ease);
-}
-.glance-bar .torrents,
-.glance-key .torrents::before {
-  background: var(--blue);
-}
-.glance-bar .other,
-.glance-key .other::before {
-  background: var(--fill-ink);
-}
-.glance-key {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 16px;
-  margin: 8px 0 0;
-  padding: 0;
-  list-style: none;
-  font-size: 12.5px;
-  color: var(--text-2);
-  font-variant-numeric: tabular-nums;
-}
-.glance-key li {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.glance-key li::before {
-  content: "";
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-}
-/* "Live": a small pill with a breathing dot, only while something moves */
-.live-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 2px 10px;
-  border-radius: var(--pill);
-  background: rgba(63, 163, 107, 0.14);
-  color: var(--good-ink);
-  font-size: 12px;
-  font-weight: 600;
-}
-.live-pill::before {
-  content: "";
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
-  animation: live 1.6s ease-in-out infinite alternate;
-}
-@keyframes live {
-  to {
-    opacity: 0.3;
-  }
-}
-.active-items {
-  display: grid;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.active-items li {
-  display: grid;
-  grid-template-columns: 30px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 0;
-}
-.active-items li + li {
-  border-top: 1px solid var(--hairline);
-}
-.active-icon {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  background: var(--fill-ink);
-  color: var(--on-text);
-}
-.active-main {
-  display: grid;
-  gap: 6px;
-  min-width: 0;
-}
-.active-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 13.5px;
-  font-weight: 500;
-}
-/* progress fills by scaling, so it moves on the compositor */
-.active-progress {
-  display: block;
-  height: 5px;
-  border-radius: 3px;
-  background: rgb(var(--ink-rgb) / 0.08);
-  overflow: hidden;
-}
-.active-progress span {
-  display: block;
-  height: 100%;
-  background: var(--blue);
-  transform-origin: left;
-  transition: transform 900ms linear;
-}
-.active-meta {
-  display: grid;
-  justify-items: end;
-  font-size: 13px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.active-meta small {
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--text-3);
-}
-.active-empty {
-  margin: 4px 0 0;
-  color: var(--text-3);
-  font-size: 13.5px;
-}
-
-/* Open torrent: a plain secondary until there is a link to open */
-.app-shell .magnet-field .button.secondary {
-  background: var(--check-fill);
-  border-color: var(--rim);
-  color: var(--text);
-  box-shadow:
-    var(--edge),
-    var(--lift);
-}
-
-/* the greeting steps back: a small heading, not a banner */
-.app-shell .dash-title {
-  margin-bottom: 14px;
-}
-.app-shell .dash-title h1,
-.app-shell.fit .dash-title h1 {
-  margin: 0;
-  font-size: 22px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-  line-height: 1.2;
-}

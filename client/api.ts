@@ -5,8 +5,9 @@ import type {
   Progress,
   LibraryItem,
   Playback,
+  DiscoverItem,
 } from "../shared/contracts";
-export type { User, TorrentFile, Progress, Playback };
+export type { User, TorrentFile, Progress, Playback, DiscoverItem };
 export type Resource = Torrent;
 export type LibraryEntry = LibraryItem;
 export interface Session {

@@ -21,6 +21,14 @@ import { AppError } from "./errors.js";
 import { Webtor } from "./upstream.js";
 import { boundedJson } from "./http.js";
 import { Media } from "./media.js";
+import {
+  discover,
+  lists,
+  tmdbImage,
+  IMAGE_FILE,
+  IMAGE_SIZES,
+  type ListName,
+} from "./posters.js";
 import { magnet, attachment, torrentUpload } from "./validation.js";
 import type { Torrent, LibraryItem, User } from "../shared/contracts.js";
 const hash = z.string().regex(/^[a-f\d]{40}$/i);
@@ -778,6 +786,25 @@ export function createApp(config: Config, db: DB) {
   // the signed-in user's own streams and downloads in flight
   app.get("/api/activity", (req, res) => {
     ok(res, media.activeFor((req as unknown as AuthRequest).user.id));
+  });
+  // TMDB is proxied so the key stays here and the browser only talks to us
+  app.get("/api/discover/:list", async (req, res) => {
+    if (!config.TMDB_API_KEY)
+      throw new AppError(404, "NO_TMDB", "Recommendations are not configured.");
+    const list = z
+      .enum(Object.keys(lists) as [ListName, ...ListName[]])
+      .parse(req.params.list);
+    ok(res, await discover(config.TMDB_API_KEY, list));
+  });
+  app.get("/api/image/:size/:file", async (req, res) => {
+    const size = z.enum(IMAGE_SIZES).parse(req.params.size);
+    const file = z.string().regex(IMAGE_FILE).parse(req.params.file);
+    const image = await tmdbImage(size, file);
+    res.set({
+      "Content-Type": image.type,
+      "Cache-Control": "private, max-age=604800",
+    });
+    res.send(image.body);
   });
   app.get("/api/recent", async (req, res) => {
     const result = await db.query(
