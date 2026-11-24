@@ -7,6 +7,7 @@ export type IconName =
   | "settings"
   | "arrow"
   | "file"
+  | "magnet"
   | "video"
   | "audio"
   | "folder"
@@ -15,7 +16,6 @@ export type IconName =
   | "check"
   | "logout"
   | "upload"
-  | "server"
   | "play"
   | "chevron"
   | "back"
@@ -32,6 +32,8 @@ const paths: Record<IconName, string> = {
     "M9.59 5 10.33 2.55 13.67 2.55 14.41 5 15.24 5.35 17.51 4.14 19.86 6.49 18.65 8.76 19 9.59 21.45 10.33 21.45 13.67 19 14.41 18.65 15.24 19.86 17.51 17.51 19.86 15.24 18.65 14.41 19 13.67 21.45 10.33 21.45 9.59 19 8.76 18.65 6.49 19.86 4.14 17.51 5.35 15.24 5 14.41 2.55 13.67 2.55 10.33 5 9.59 5.35 8.76 4.14 6.49 6.49 4.14 8.76 5.35ZM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z",
   arrow: "M4 12h16m-6-6 6 6-6 6",
   file: "M14 3H5v18h14V8Zm0 0v5h5M8 13h8m-8 4h5",
+  magnet:
+    "M5 3.5v8a7 7 0 0 0 14 0v-8h-4.5v8a2.5 2.5 0 0 1-5 0v-8ZM5 8h4.5M14.5 8H19",
   video: "M3 5h18v14H3ZM3 9h18M7 5v4m10-4v4m-6 3 4 2-4 2Z",
   audio:
     "M9 17V5l10-2v12M9 8l10-2M9 17c0 3-6 4-6 1s6-4 6-1Zm10-2c0 3-6 4-6 1s6-4 6-1Z",
@@ -41,7 +43,6 @@ const paths: Record<IconName, string> = {
   check: "m5 12 4 4L19 6",
   logout: "M9 3H4v18h5m5-15 6 6-6 6M8 12h12",
   upload: "M12 17V3m-5 5 5-5 5 5M4 16v5h16v-5",
-  server: "M3 3h18v7H3Zm0 11h18v7H3ZM7 6.5h.1M7 17.5h.1",
   play: "m8 4 12 8-12 8Z",
   chevron: "m9 6 6 6-6 6",
   back: "M20 12H4m6-6-6 6 6 6",

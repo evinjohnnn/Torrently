@@ -51,3 +51,22 @@ export interface DiscoverItem {
   poster: string;
   backdrop?: string;
 }
+/** GET /api/movie/:id — a DiscoverItem plus credits and reviews. */
+export interface MovieDetail extends Omit<DiscoverItem, "backdrop"> {
+  runtime?: number;
+  genres: string[];
+  director?: string;
+  cast: string[];
+  imdbId?: string;
+  reviews: { author: string; rating?: number; content: string }[];
+}
+/** GET /api/streams/:imdbId — torrents found by the configured addons. */
+export interface MovieStream {
+  infoHash: string;
+  name: string;
+  title: string;
+  /** "group:label", e.g. quality:1080p, video:HEVC, lang:French */
+  tags: string[];
+  seeds?: number;
+  bytes?: number;
+}

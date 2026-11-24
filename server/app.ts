@@ -24,6 +24,8 @@ import { Media } from "./media.js";
 import {
   discover,
   lists,
+  movieDetail,
+  streams,
   tmdbImage,
   IMAGE_FILE,
   IMAGE_SIZES,
@@ -795,6 +797,21 @@ export function createApp(config: Config, db: DB) {
       .enum(Object.keys(lists) as [ListName, ...ListName[]])
       .parse(req.params.list);
     ok(res, await discover(config.TMDB_API_KEY, list));
+  });
+  app.get("/api/movie/:id", async (req, res) => {
+    if (!config.TMDB_API_KEY)
+      throw new AppError(404, "NO_TMDB", "Recommendations are not configured.");
+    const id = z.coerce.number().int().positive().parse(req.params.id);
+    ok(res, await movieDetail(config.TMDB_API_KEY, id));
+  });
+  app.get("/api/streams/:imdbId", async (req, res) => {
+    if (!config.STREAM_ADDONS.length)
+      throw new AppError(404, "NO_ADDONS", "No stream addons are configured.");
+    const imdbId = z
+      .string()
+      .regex(/^tt\d{7,9}$/)
+      .parse(req.params.imdbId);
+    ok(res, await streams(config.STREAM_ADDONS, imdbId));
   });
   app.get("/api/image/:size/:file", async (req, res) => {
     const size = z.enum(IMAGE_SIZES).parse(req.params.size);

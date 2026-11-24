@@ -24,6 +24,8 @@ import {
   type Health,
   type DiscoverItem,
   type LibraryEntry,
+  type MovieDetail,
+  type MovieStream,
   type Progress,
   type Resource,
   type Session,
@@ -607,19 +609,18 @@ function App() {
             </div>
           )}
           {page === "open" && (
-            <Discover>
+            <Discover
+              userId={session.user.id}
+              onOpen={(link) => void submit(link)}
+            >
               <section className="open-intro" aria-labelledby="open-title">
-                <span className="open-badge">
-                  <Icon name="server" size={14} />
-                  Self-hosted · No torrent client needed
-                </span>
                 <h1 id="open-title">
                   Stream &amp; download
                   <span>torrents in your browser</span>
                 </h1>
                 <p>
-                  Paste a magnet link or infohash, or upload a .torrent file,
-                  to start watching or downloading through your own server. No
+                  Paste a magnet link or infohash, or upload a .torrent file, to
+                  start watching or downloading through your own server. No
                   torrent client required.
                 </p>
                 <TorrentInput busy={busy} onSubmit={submit} />
@@ -952,14 +953,15 @@ function TorrentInput({
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState("");
   const input = useRef<HTMLInputElement>(null);
+  const value = magnet.trim();
+  // a bare v1 infohash (hex or base32) becomes the magnet link it stands for
+  const link = /^([a-f\d]{40}|[a-z2-7]{32})$/i.test(value)
+    ? `magnet:?xt=urn:btih:${value}`
+    : value;
+  const ready = /^magnet:\?/i.test(link);
   function submit(event: FormEvent) {
     event.preventDefault();
-    const value = magnet.trim();
-    // a bare v1 infohash (hex or base32) becomes the magnet link it stands for
-    const link = /^([a-f\d]{40}|[a-z2-7]{32})$/i.test(value)
-      ? `magnet:?xt=urn:btih:${value}`
-      : value;
-    if (!/^magnet:\?/i.test(link)) {
+    if (!ready) {
       setError("Paste a magnet link (magnet:?…) or a 40-character infohash.");
       return;
     }
@@ -992,26 +994,24 @@ function TorrentInput({
           Magnet link or infohash
         </label>
         <div className="magnet-field">
-          <span className="magnet-lead" aria-hidden="true">
-            <Icon name="search" size={17} />
-          </span>
+          <Icon name="magnet" size={20} />
           <input
             id="magnet"
             type="text"
             value={magnet}
             onChange={(event) => setMagnet(event.target.value)}
-            placeholder="Magnet link or infohash…"
+            placeholder="Paste a magnet link or infohash"
             autoComplete="off"
             spellCheck="false"
             disabled={busy}
           />
           <button
-            className="button primary magnet-submit"
+            className={`magnet-submit ${ready ? "ready" : ""}`}
             type="submit"
+            aria-label="Open"
             disabled={busy}
           >
-            Open
-            <Icon name="arrow" size={16} />
+            <Icon name="arrow" size={18} />
           </button>
         </div>
         {error && (
@@ -1020,19 +1020,15 @@ function TorrentInput({
           </p>
         )}
       </form>
-      <div className="or-divider" aria-hidden="true">
-        or
-      </div>
       <button
         type="button"
-        className="drop-zone"
+        className="file-pick"
         disabled={busy}
         onClick={() => input.current?.click()}
       >
-        <span>
-          <strong>Drop a .torrent file here</strong> or click to browse
-        </span>
-        <small>Up to 2 MB</small>
+        <Icon name="file" size={18} />
+        Choose a .torrent file…
+        <small>up to 2 MB</small>
       </button>
       <input
         ref={input}
@@ -1637,7 +1633,16 @@ const tmdbPage = (movie: DiscoverItem) =>
   `https://www.themoviedb.org/movie/${movie.id}`;
 // a billboard of this week's top movie with the torrent bar in it, then
 // poster rows; without TMDB it is just the heading and the bar
-function Discover({ children }: { children: ReactNode }) {
+function Discover({
+  children,
+  userId,
+  onOpen,
+}: {
+  children: ReactNode;
+  userId: string;
+  onOpen: (magnet: string) => void;
+}) {
+  const [movie, setMovie] = useState<DiscoverItem | null>(null);
   const [rows, setRows] = useState<
     Partial<Record<DiscoverList, DiscoverItem[] | "failed">>
   >({});
@@ -1657,15 +1662,71 @@ function Discover({ children }: { children: ReactNode }) {
   const hero = Array.isArray(trending)
     ? trending.find((movie) => movie.backdrop)
     : undefined;
+  // every poster the rows hold, once each, for the wall behind the intro
+  const settled = discoverLists.every(({ id }) => rows[id] !== undefined);
+  const posters = [
+    ...new Set(
+      discoverLists.flatMap(({ id }) => {
+        const list = rows[id];
+        return Array.isArray(list) ? list.map((item) => item.poster) : [];
+      }),
+    ),
+  ]
+    .filter(Boolean)
+    // ponytail: 24 is a request budget, not a look: a first visit fetches
+    // these before the rows would, under the 120-a-minute per-user limit;
+    // raise it if that limit goes up
+    .slice(0, 24);
+  // dark while the lists load, like the billboard; gone if TMDB is off
+  const drifting = !settled || posters.length > 0;
+  // the wall goes at the end of the shell: after its wash, so it paints over
+  // that, and outside main and .discover, whose page-in transform and
+  // container query would trap an absolute layer. Spans the window from
+  // #root, under the rail and top bar. The shell is there once this mounts.
+  const [shell, setShell] = useState<Element | null>(null);
+  useEffect(() => setShell(document.querySelector(".app-shell")), []);
   return (
-    <div className="discover">
+    <div className={`discover ${drifting ? "drifting" : ""}`}>
+      {drifting &&
+        shell &&
+        createPortal(
+          <div className="poster-drift" aria-hidden="true">
+            {settled && (
+              <div className="poster-drift-cols">
+                {Array.from({ length: 9 }, (_, column) => {
+                  const strip = Array.from(
+                    { length: 7 },
+                    (_, row) =>
+                      posters[(column * 7 + row * 3) % posters.length],
+                  );
+                  return (
+                    <div key={column} className="poster-drift-col">
+                      {/* the strip twice over, so the loop has no seam */}
+                      {[...strip, ...strip].map((poster, index) => (
+                        <img
+                          key={index}
+                          src={`/api/image/w342/${poster}`}
+                          alt=""
+                          decoding="async"
+                        />
+                      ))}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>,
+          shell,
+        )}
       {children}
       {/* this week's top movie; an empty dark frame holds its place while
           the list loads, and nothing shows if TMDB is off */}
       {(trending === undefined || hero) && (
         <section
           className={`billboard ${backdropReady ? "ready" : ""}`}
-          aria-label={hero ? `Featured: ${hero.title}` : "Loading featured movie"}
+          aria-label={
+            hero ? `Featured: ${hero.title}` : "Loading featured movie"
+          }
           aria-busy={!hero}
         >
           {hero && (
@@ -1685,10 +1746,10 @@ function Discover({ children }: { children: ReactNode }) {
                     {hero.rating.toFixed(1)}
                   </span>
                   {hero.year && <span>{hero.year}</span>}
-                  <a href={tmdbPage(hero)} target="_blank" rel="noreferrer">
+                  <button type="button" onClick={() => setMovie(hero)}>
                     More info
                     <Icon name="arrow" size={14} />
-                  </a>
+                  </button>
                 </p>
                 {hero.overview && (
                   <p className="billboard-overview">{hero.overview}</p>
@@ -1704,8 +1765,18 @@ function Discover({ children }: { children: ReactNode }) {
             key={id}
             title={label}
             items={rows[id] as DiscoverItem[] | undefined}
+            onSelect={setMovie}
           />
         ),
+      )}
+      {movie && (
+        <MovieDialog
+          key={movie.id}
+          movie={movie}
+          userId={userId}
+          onClose={() => setMovie(null)}
+          onOpen={onOpen}
+        />
       )}
     </div>
   );
@@ -1713,9 +1784,11 @@ function Discover({ children }: { children: ReactNode }) {
 function PosterRow({
   title,
   items,
+  onSelect,
 }: {
   title: string;
   items?: DiscoverItem[];
+  onSelect: (movie: DiscoverItem) => void;
 }) {
   const track = useRef<HTMLDivElement>(null);
   const page = (direction: 1 | -1) =>
@@ -1739,12 +1812,11 @@ function PosterRow({
         <div className="poster-row-track" ref={track} aria-busy={!items}>
           {items
             ? items.map((movie) => (
-                <a
+                <button
+                  type="button"
                   key={movie.id}
                   className="open-card"
-                  href={tmdbPage(movie)}
-                  target="_blank"
-                  rel="noreferrer"
+                  onClick={() => onSelect(movie)}
                 >
                   <Poster
                     title={movie.title}
@@ -1760,7 +1832,7 @@ function PosterRow({
                     <strong>{movie.title}</strong>
                     <small>{movie.year ?? "Upcoming"}</small>
                   </span>
-                </a>
+                </button>
               ))
             : Array.from({ length: 7 }, (_, i) => (
                 <span key={i} className="open-card skeleton" aria-hidden="true">
@@ -1777,6 +1849,727 @@ function PosterRow({
         </button>
       </div>
     </section>
+  );
+}
+// Watched, rating and watchlist are remembered per account in this browser
+// ponytail: localStorage like downloads; a table when they need to sync
+interface MovieMark {
+  watched?: boolean;
+  watchlist?: boolean;
+  rating?: number;
+}
+const marksKey = (userId: string) => `torrently.movies.${userId}`;
+function loadMarks(userId: string): Record<string, MovieMark> {
+  try {
+    const saved = JSON.parse(localStorage.getItem(marksKey(userId)) ?? "{}");
+    return saved && typeof saved === "object" && !Array.isArray(saved)
+      ? saved
+      : {};
+  } catch {
+    return {};
+  }
+}
+// an addon title is a release name, then a line or two of seeds/size/source
+const streamLines = (stream: MovieStream) =>
+  (stream.title || stream.name).split("\n").filter(Boolean);
+// stream tags are "group:label" from the server; picks OR within a group and
+// AND across groups
+const filterGroups = ["addon", "quality", "video", "source", "lang"];
+const group = (tag: string) => tag.slice(0, tag.indexOf(":"));
+const hevc = (stream: MovieStream) => stream.tags.includes("video:HEVC");
+const hdr = (stream: MovieStream) =>
+  stream.tags.includes("video:HDR") || stream.tags.includes("video:DV");
+const runtimeLabel = (minutes: number) =>
+  minutes >= 60
+    ? `${Math.floor(minutes / 60)}h ${minutes % 60}m`
+    : `${minutes}m`;
+const filterMenus = [
+  // Dolby Vision sits with quality but filters as its own group
+  {
+    id: "quality",
+    label: "Quality",
+    has: (tag: string) => group(tag) === "quality" || tag === "video:DV",
+  },
+  {
+    id: "source",
+    label: "Source",
+    has: (tag: string) => group(tag) === "source",
+  },
+  { id: "lang", label: "Audio", has: (tag: string) => group(tag) === "lang" },
+  { id: "addon", label: "Addon", has: (tag: string) => group(tag) === "addon" },
+];
+// size steps in GB (the slider moves between them, so small files get room)
+const SIZE_STEPS = [0, 0.5, 1, 2, 4, 8, 16, 32, 64, Infinity];
+const ANY_SIZE: [number, number] = [0, SIZE_STEPS.length - 1];
+const sizePresets: [number, number][] = [
+  ANY_SIZE,
+  [0, 2],
+  [2, 4],
+  [4, 6],
+  [6, 9],
+];
+const gbLabel = (gb: number) => (gb < 1 ? `${gb * 1000} MB` : `${gb} GB`);
+const sizeLabel = ([lo, hi]: [number, number]) =>
+  lo === 0 && hi === 9
+    ? "Any size"
+    : hi === 9
+      ? `${gbLabel(SIZE_STEPS[lo])}+`
+      : lo === 0
+        ? `Under ${gbLabel(SIZE_STEPS[hi])}`
+        : `${SIZE_STEPS[lo]}–${gbLabel(SIZE_STEPS[hi])}`;
+const qualityRank = (stream: MovieStream) => {
+  const tag = stream.tags.find((t) => group(t) === "quality");
+  return tag ? ["4K", "1080p", "720p", "480p"].indexOf(tag.slice(8)) : 9;
+};
+const bySeeds = (a: MovieStream, b: MovieStream) =>
+  (b.seeds ?? -1) - (a.seeds ?? -1);
+const streamSorts = {
+  seeds: { label: "Most seeds", compare: bySeeds },
+  small: {
+    label: "Smallest",
+    compare: (a: MovieStream, b: MovieStream) =>
+      (a.bytes ?? Infinity) - (b.bytes ?? Infinity),
+  },
+  large: {
+    label: "Largest",
+    compare: (a: MovieStream, b: MovieStream) =>
+      (b.bytes ?? -1) - (a.bytes ?? -1),
+  },
+  quality: {
+    label: "Best quality",
+    compare: (a: MovieStream, b: MovieStream) =>
+      qualityRank(a) - qualityRank(b) || bySeeds(a, b),
+  },
+};
+// the stream list with its filter bar: dropdowns, size, HEVC/HDR, sort
+function StreamsPanel({
+  streams,
+  fallback,
+  onPick,
+}: {
+  streams: MovieStream[];
+  fallback: string;
+  onPick: (stream: MovieStream, release: string) => void;
+}) {
+  const [picked, setPicked] = useState<string[]>([]);
+  const [size, setSize] = useState<[number, number]>(ANY_SIZE);
+  const [showHevc, setShowHevc] = useState(true);
+  const [showHdr, setShowHdr] = useState(true);
+  const [sort, setSort] = useState<keyof typeof streamSorts>("seeds");
+  const [menu, setMenu] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const bar = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!menu) return;
+    const away = (event: PointerEvent) => {
+      if (!(event.target as Element).closest?.(".dd-wrap")) setMenu(null);
+    };
+    document.addEventListener("pointerdown", away);
+    return () => document.removeEventListener("pointerdown", away);
+  }, [menu]);
+  // a menu that would spill past the dialog opens leftward from its button
+  useLayoutEffect(() => {
+    const pop = bar.current?.querySelector<HTMLElement>(".dd-pop");
+    const edge = bar.current?.getBoundingClientRect().right;
+    if (pop && edge && pop.getBoundingClientRect().right > edge)
+      pop.classList.add("flip");
+  }, [menu]);
+  const sizeOn = size[0] !== ANY_SIZE[0] || size[1] !== ANY_SIZE[1];
+  const inSize = (stream: MovieStream) =>
+    stream.bytes !== undefined &&
+    stream.bytes >= SIZE_STEPS[size[0]] * 1e9 &&
+    stream.bytes < SIZE_STEPS[size[1]] * 1e9;
+  // `skip` leaves one menu's own picks out, so its counts show what a pick adds
+  const passes = (stream: MovieStream, skip: string[] = []) =>
+    (showHevc || !hevc(stream)) &&
+    (showHdr || !hdr(stream)) &&
+    (skip.includes("size") || !sizeOn || inSize(stream)) &&
+    filterGroups.every((name) => {
+      if (skip.includes(name)) return true;
+      const wanted = picked.filter((tag) => group(tag) === name);
+      return !wanted.length || wanted.some((tag) => stream.tags.includes(tag));
+    });
+  const shown = streams
+    .filter((stream) => passes(stream))
+    .sort(streamSorts[sort].compare);
+  const toggle = (tag: string) =>
+    setPicked(
+      picked.includes(tag) ? picked.filter((t) => t !== tag) : [...picked, tag],
+    );
+  const clearAll = () => {
+    setPicked([]);
+    setSize(ANY_SIZE);
+    setShowHevc(true);
+    setShowHdr(true);
+  };
+  const open = (id: string) => {
+    setSearch("");
+    setMenu(menu === id ? null : id);
+  };
+  const allTags = [...new Set(streams.flatMap((stream) => stream.tags))];
+  const label = (tag: string) => tag.slice(tag.indexOf(":") + 1);
+  const tokens = [
+    ...picked.map((tag) => ({
+      key: tag,
+      text: label(tag),
+      off: () => toggle(tag),
+    })),
+    ...(sizeOn
+      ? [{ key: "size", text: sizeLabel(size), off: () => setSize(ANY_SIZE) }]
+      : []),
+    ...(showHevc
+      ? []
+      : [{ key: "hevc", text: "No HEVC", off: () => setShowHevc(true) }]),
+    ...(showHdr
+      ? []
+      : [{ key: "hdr", text: "No HDR", off: () => setShowHdr(true) }]),
+  ];
+  const chevron = <Icon name="chevron" size={14} />;
+  // size histogram: streams per step, counted without the size filter itself
+  const bins = SIZE_STEPS.slice(0, -1).map(
+    (low, i) =>
+      streams.filter(
+        (stream) =>
+          passes(stream, ["size"]) &&
+          stream.bytes !== undefined &&
+          stream.bytes >= low * 1e9 &&
+          stream.bytes < SIZE_STEPS[i + 1] * 1e9,
+      ).length,
+  );
+  const tallest = Math.max(1, ...bins);
+  return (
+    <>
+      <div
+        className="movie-filters"
+        ref={bar}
+        onKeyDown={(event) => {
+          // Escape closes the open menu, not the whole dialog
+          if (event.key !== "Escape" || !menu) return;
+          event.preventDefault();
+          event.stopPropagation();
+          bar.current?.querySelector<HTMLElement>(".dd.open")?.focus();
+          setMenu(null);
+        }}
+      >
+        {filterMenus.map(({ id, label: name, has }) => {
+          const options = allTags.filter(has);
+          if (!options.length) return null;
+          const chosen = picked.filter(has);
+          const skip = [...new Set(options.map(group))];
+          const query = search.trim().toLowerCase();
+          return (
+            <div className="dd-wrap" key={id}>
+              <button
+                className={`dd ${chosen.length ? "set" : ""} ${menu === id ? "open" : ""}`}
+                aria-expanded={menu === id}
+                aria-haspopup="listbox"
+                onClick={() => open(id)}
+              >
+                {name}
+                {chosen.length > 0 && <b>{chosen.map(label).join(", ")}</b>}
+                {chevron}
+              </button>
+              {menu === id && (
+                <div className="dd-pop">
+                  {options.length > 8 && (
+                    <label className="dd-search">
+                      <Icon name="search" size={14} />
+                      <input
+                        autoFocus
+                        value={search}
+                        onChange={(event) => setSearch(event.target.value)}
+                        placeholder={`Search ${options.length} ${name === "Audio" ? "languages" : "options"}`}
+                        aria-label={`Search ${name.toLowerCase()}`}
+                      />
+                    </label>
+                  )}
+                  <div
+                    role="listbox"
+                    aria-multiselectable="true"
+                    aria-label={name}
+                  >
+                    {options
+                      .filter((tag) => label(tag).toLowerCase().includes(query))
+                      .map((tag) => {
+                        const count = streams.filter(
+                          (stream) =>
+                            passes(stream, skip) && stream.tags.includes(tag),
+                        ).length;
+                        return (
+                          <button
+                            key={tag}
+                            role="option"
+                            aria-selected={picked.includes(tag)}
+                            className="dd-opt"
+                            onClick={() => toggle(tag)}
+                          >
+                            <span className="dd-box" aria-hidden="true">
+                              <Icon name="check" size={10} />
+                            </span>
+                            <span className="dd-label">
+                              {tag === "video:DV" ? "Dolby Vision" : label(tag)}
+                            </span>
+                            <small>{count}</small>
+                          </button>
+                        );
+                      })}
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })}
+        {streams.some((stream) => stream.bytes !== undefined) && (
+          <div className="dd-wrap">
+            <button
+              className={`dd ${sizeOn ? "set" : ""} ${menu === "size" ? "open" : ""}`}
+              aria-expanded={menu === "size"}
+              onClick={() => open("size")}
+            >
+              Size
+              {sizeOn && <b>{sizeLabel(size)}</b>}
+              {chevron}
+            </button>
+            {menu === "size" && (
+              <div
+                className="dd-pop size-pop"
+                role="group"
+                aria-label="File size"
+              >
+                <div className="size-bars" aria-hidden="true">
+                  {bins.map((count, i) => (
+                    <span
+                      key={i}
+                      className={i >= size[0] && i < size[1] ? "on" : ""}
+                      style={{
+                        height: `${Math.max(4, (count / tallest) * 100)}%`,
+                      }}
+                    />
+                  ))}
+                </div>
+                <div className="size-range">
+                  <input
+                    type="range"
+                    min={0}
+                    max={SIZE_STEPS.length - 1}
+                    value={size[0]}
+                    aria-label="Smallest size"
+                    aria-valuetext={gbLabel(SIZE_STEPS[size[0]])}
+                    onChange={(event) =>
+                      setSize([
+                        Math.min(+event.target.value, size[1] - 1),
+                        size[1],
+                      ])
+                    }
+                  />
+                  <input
+                    type="range"
+                    min={0}
+                    max={SIZE_STEPS.length - 1}
+                    value={size[1]}
+                    aria-label="Largest size"
+                    aria-valuetext={
+                      size[1] === 9 ? "No limit" : gbLabel(SIZE_STEPS[size[1]])
+                    }
+                    onChange={(event) =>
+                      setSize([
+                        size[0],
+                        Math.max(+event.target.value, size[0] + 1),
+                      ])
+                    }
+                  />
+                </div>
+                <p className="size-now">
+                  {sizeLabel(size)}
+                  <small>
+                    {streams.filter((stream) => passes(stream)).length} match
+                  </small>
+                </p>
+                <div className="size-presets">
+                  {sizePresets.map((range) => (
+                    <button
+                      key={range.join()}
+                      aria-pressed={
+                        range[0] === size[0] && range[1] === size[1]
+                      }
+                      onClick={() => setSize(range)}
+                    >
+                      {range === ANY_SIZE ? "Any" : sizeLabel(range)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+        <span className="movie-filters-gap" />
+        <span className="movie-switches">
+          {(
+            [
+              [
+                "HEVC",
+                hevc,
+                showHevc,
+                setShowHevc,
+                "may not play in every browser",
+              ],
+              [
+                "HDR",
+                hdr,
+                showHdr,
+                setShowHdr,
+                "looks washed out on SDR screens",
+              ],
+            ] as const
+          ).map(
+            ([name, test, on, set, why]) =>
+              streams.some(test) && (
+                <label
+                  key={name}
+                  className="movie-switch"
+                  title={`${name} ${why}`}
+                >
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    checked={on}
+                    onChange={() => set(!on)}
+                  />
+                  {name}
+                </label>
+              ),
+          )}
+        </span>
+      </div>
+      {tokens.length > 0 && (
+        <div className="movie-tokens">
+          {tokens.map((token) => (
+            <button
+              key={token.key}
+              onClick={token.off}
+              aria-label={`Remove ${token.text}`}
+            >
+              {token.text}
+              <Icon name="close" size={11} />
+            </button>
+          ))}
+          <button className="movie-more" onClick={clearAll}>
+            Clear all
+          </button>
+        </div>
+      )}
+      <div className="movie-results">
+        <span>
+          <b>{shown.length}</b> of {streams.length} streams
+        </span>
+        <div className="movie-sort" role="radiogroup" aria-label="Sort streams">
+          {Object.entries(streamSorts).map(([id, { label: name }]) => (
+            <button
+              key={id}
+              role="radio"
+              aria-checked={sort === id}
+              onClick={() => setSort(id as keyof typeof streamSorts)}
+            >
+              {name}
+            </button>
+          ))}
+        </div>
+      </div>
+      {!shown.length ? (
+        <p className="movie-empty">
+          No streams match these filters.
+          <button className="movie-more" onClick={clearAll}>
+            Clear filters
+          </button>
+        </p>
+      ) : (
+        <ul className="movie-streams">
+          {shown.map((stream) => {
+            const [release = fallback, ...meta] = streamLines(stream);
+            return (
+              <li key={stream.infoHash}>
+                <button onClick={() => onPick(stream, release)}>
+                  <Icon name="play" size={14} />
+                  <span>
+                    <strong>{release}</strong>
+                    {meta.length > 0 && <small>{meta.join(" · ")}</small>}
+                  </span>
+                  {stream.bytes !== undefined && (
+                    <span className="movie-size">{bytes(stream.bytes)}</span>
+                  )}
+                  {stream.name && stream.title && (
+                    <em>{stream.name.replace(/\s+/g, " ")}</em>
+                  )}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </>
+  );
+}
+// a movie's details, the viewer's marks, and torrents the addons found for it
+function MovieDialog({
+  movie,
+  userId,
+  onClose,
+  onOpen,
+}: {
+  movie: DiscoverItem;
+  userId: string;
+  onClose: () => void;
+  onOpen: (magnet: string) => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  const [detail, setDetail] = useState<MovieDetail | "failed">();
+  // "off" means the server has no stream addons configured
+  const [found, setFound] = useState<MovieStream[] | "off" | "failed">();
+  const [tab, setTab] = useState<"streams" | "reviews">("streams");
+  const [expanded, setExpanded] = useState(false);
+  const [rating, setRating] = useState(false);
+  const [mark, setMark] = useState<MovieMark>(
+    () => loadMarks(userId)[movie.id] ?? {},
+  );
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+  useEffect(() => {
+    const cancel = new AbortController();
+    const live = () => !cancel.signal.aborted;
+    api<MovieDetail>(`/api/movie/${movie.id}`, {}, cancel.signal)
+      .then((value) => {
+        setDetail(value);
+        if (!value.imdbId) return setFound([]);
+        api<MovieStream[]>(`/api/streams/${value.imdbId}`, {}, cancel.signal)
+          .then(setFound)
+          .catch((e) => {
+            if (live())
+              setFound(
+                e instanceof ApiError && e.status === 404 ? "off" : "failed",
+              );
+          });
+      })
+      .catch(() => {
+        if (live()) {
+          setDetail("failed");
+          setFound("failed");
+        }
+      });
+    return () => cancel.abort();
+  }, [movie.id]);
+  const update = (next: MovieMark) => {
+    setMark(next);
+    const marks = loadMarks(userId);
+    if (next.watched || next.watchlist || next.rating) marks[movie.id] = next;
+    else delete marks[movie.id];
+    try {
+      localStorage.setItem(marksKey(userId), JSON.stringify(marks));
+    } catch {
+      // storage blocked: the mark lasts until the dialog closes
+    }
+  };
+  const info = typeof detail === "object" ? detail : undefined;
+  const streamList = Array.isArray(found) ? found : [];
+  const reviews = info?.reviews ?? [];
+  const close = () => dialog.current?.close();
+  const facts = [
+    info?.genres.join(", "),
+    info?.runtime ? runtimeLabel(info.runtime) : "",
+  ].filter(Boolean);
+  return (
+    <dialog
+      ref={dialog}
+      className="movie-dialog"
+      aria-labelledby={titleId}
+      onClose={onClose}
+      // a click on the dimmed backdrop lands on the dialog itself
+      onClick={(event) => event.target === event.currentTarget && close()}
+    >
+      <div className="movie-sheet">
+        <button className="movie-close" aria-label="Close" onClick={close}>
+          <Icon name="close" size={18} />
+        </button>
+        <div className="movie-head">
+          <img
+            className="movie-poster"
+            src={`/api/image/w342/${movie.poster}`}
+            alt=""
+          />
+          <div className="movie-info">
+            <h2 id={titleId}>{movie.title}</h2>
+            <p className="movie-facts">
+              {movie.year && <span>{movie.year}</span>}
+              <span className="movie-score">
+                <Icon name="star" size={12} />
+                {movie.rating.toFixed(1)}
+              </span>
+              {facts.map((fact) => (
+                <span key={fact}>{fact}</span>
+              ))}
+            </p>
+            <div className="movie-marks">
+              <button
+                aria-pressed={!!mark.watched}
+                onClick={() => update({ ...mark, watched: !mark.watched })}
+              >
+                <Icon name="check" size={14} />
+                Watched
+              </button>
+              <button
+                aria-pressed={!!mark.rating}
+                aria-expanded={rating}
+                onClick={() => setRating(!rating)}
+              >
+                <Icon name="star" size={14} />
+                {mark.rating ? `${mark.rating}/5` : "Rate"}
+              </button>
+              <button
+                aria-pressed={!!mark.watchlist}
+                onClick={() => update({ ...mark, watchlist: !mark.watchlist })}
+              >
+                <Icon name="plus" size={14} />
+                Watchlist
+              </button>
+            </div>
+            {rating && (
+              <div
+                className="movie-stars"
+                role="group"
+                aria-label="Your rating"
+              >
+                {[1, 2, 3, 4, 5].map((stars) => (
+                  <button
+                    key={stars}
+                    aria-label={`${stars} of 5`}
+                    aria-pressed={mark.rating === stars}
+                    className={stars <= (mark.rating ?? 0) ? "on" : ""}
+                    onClick={() => {
+                      update({
+                        ...mark,
+                        rating: mark.rating === stars ? undefined : stars,
+                      });
+                      setRating(false);
+                    }}
+                  >
+                    <Icon name="star" size={18} />
+                  </button>
+                ))}
+              </div>
+            )}
+            {movie.overview && (
+              <p className={`movie-overview ${expanded ? "open" : ""}`}>
+                {movie.overview}
+              </p>
+            )}
+            {movie.overview.length > 240 && (
+              <button
+                className="movie-more"
+                onClick={() => setExpanded(!expanded)}
+              >
+                {expanded ? "Less" : "More"}
+              </button>
+            )}
+            {info?.director && (
+              <p className="movie-credit">
+                <span>Director</span> {info.director}
+              </p>
+            )}
+            {!!info?.cast.length && (
+              <p className="movie-credit">
+                <span>Cast</span> {info.cast.join(", ")}
+              </p>
+            )}
+            <a
+              className="movie-tmdb"
+              href={tmdbPage(movie)}
+              target="_blank"
+              rel="noreferrer"
+            >
+              View on TMDB
+              <Icon name="arrow" size={13} />
+            </a>
+          </div>
+        </div>
+        <div className="movie-tabs">
+          <div role="tablist">
+            <button
+              role="tab"
+              aria-selected={tab === "streams"}
+              onClick={() => setTab("streams")}
+            >
+              Streams ({streamList.length})
+            </button>
+            <button
+              role="tab"
+              aria-selected={tab === "reviews"}
+              onClick={() => setTab("reviews")}
+            >
+              Reviews ({reviews.length})
+            </button>
+          </div>
+        </div>
+        <div className="movie-panel" role="tabpanel">
+          {tab === "streams" ? (
+            found === undefined ? (
+              <p className="movie-empty">Looking for streams…</p>
+            ) : found === "off" ? (
+              <p className="movie-empty">
+                No stream addons are set up.
+                <small>
+                  Add Stremio addon URLs to STREAM_ADDONS on the server to list
+                  torrents here.
+                </small>
+              </p>
+            ) : found === "failed" ? (
+              <p className="movie-empty">Streams could not be loaded.</p>
+            ) : !streamList.length ? (
+              <p className="movie-empty">
+                No streams found for this title.
+                <small>Paste a magnet link above if you have one.</small>
+              </p>
+            ) : (
+              <StreamsPanel
+                streams={streamList}
+                fallback={movie.title}
+                onPick={(stream, release) => {
+                  close();
+                  onOpen(
+                    `magnet:?xt=urn:btih:${stream.infoHash}&dn=${encodeURIComponent(release)}`,
+                  );
+                }}
+              />
+            )
+          ) : !info ? (
+            <p className="movie-empty">
+              {detail === "failed"
+                ? "Reviews could not be loaded."
+                : "Loading reviews…"}
+            </p>
+          ) : !reviews.length ? (
+            <p className="movie-empty">No reviews yet.</p>
+          ) : (
+            <ul className="movie-reviews">
+              {reviews.map((review, i) => (
+                <li key={i}>
+                  <strong>
+                    {review.author}
+                    {review.rating !== undefined && (
+                      <span className="movie-score">
+                        <Icon name="star" size={11} />
+                        {review.rating}/10
+                      </span>
+                    )}
+                  </strong>
+                  <p>{review.content}</p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+    </dialog>
   );
 }
 function Poster({
