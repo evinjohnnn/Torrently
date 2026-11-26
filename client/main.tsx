@@ -42,6 +42,7 @@ import "@fontsource/doto/latin-900.css";
 import "@fontsource/space-grotesk/latin-400.css";
 import "@fontsource/space-grotesk/latin-500.css";
 import "@fontsource/space-grotesk/latin-600.css";
+import "@fontsource/space-grotesk/latin-700.css";
 import "@fontsource/space-mono/latin-400.css";
 import "@fontsource/space-mono/latin-700.css";
 import "./style.css";
@@ -54,10 +55,10 @@ const sections: Array<{ id: Page; label: string; icon: IconName }> = [
   { id: "favorites", label: "Favorites", icon: "star" },
   { id: "downloads", label: "Downloads", icon: "download" },
 ];
-const settingsSection = {
-  id: "settings" as Page,
+const settingsSection: (typeof sections)[number] = {
+  id: "settings",
   label: "Settings",
-  icon: "settings" as IconName,
+  icon: "settings",
 };
 const limitLabels: Record<string, string> = {
   streams: "Stream limit",
@@ -471,7 +472,8 @@ function App() {
           {[...sections, settingsSection].map((item) => (
             <button
               key={item.id}
-              className={`nav-item ${item.id === "settings" ? "nav-settings" : ""} ${page === item.id ? "active" : ""}`}
+              className={`nav-item nav-${item.id} ${page === item.id ? "active" : ""}`}
+              aria-label={item.label}
               onClick={() => navigate(item.id)}
               onMouseEnter={(e) => showNavTip(item.label, e.currentTarget)}
               onFocus={(e) => showNavTip(item.label, e.currentTarget)}
@@ -562,6 +564,18 @@ function App() {
           <Logo />
           <span className="topbar-right">
             <Clock />
+            <button
+              className="round-button topbar-theme"
+              aria-label={
+                theme === "dark"
+                  ? "Switch to light theme"
+                  : "Switch to dark theme"
+              }
+              title={theme === "dark" ? "Light" : "Dark"}
+              onClick={toggleTheme}
+            >
+              <Icon name={theme === "dark" ? "sun" : "moon"} size={17} />
+            </button>
             <button
               className="round-button topbar-exit"
               aria-label="Sign out"
