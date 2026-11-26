@@ -18,6 +18,11 @@ const genre = (id: number) => ({
 });
 export const lists = {
   trending: { path: "/trending/movie/week" },
+  // every film, most popular first: the ground a language filter stands on
+  all: {
+    path: "/discover/movie",
+    params: { sort_by: "popularity.desc", "vote_count.gte": 50 },
+  },
   popular: { path: "/movie/popular" },
   top_rated: { path: "/movie/top_rated" },
   now_playing: { path: "/movie/now_playing" },
@@ -93,14 +98,22 @@ const toItems = (results: Movie[]) =>
     ];
   });
 
-export async function discover(key: string, list: ListName, page = 1) {
-  const slot = `${list}:${page}`;
+/** `lang` is an ISO 639-1 original language; only /discover lists honour it. */
+export async function discover(
+  key: string,
+  list: ListName,
+  page = 1,
+  lang?: string,
+) {
+  const slot = `${list}:${page}:${lang ?? ""}`;
   const hit = cache.get(slot);
   if (hit && Date.now() - hit.at < LIST_TTL) return hit.items;
   const { path, params } = lists[list] as { path: string; params?: object };
   const { results = [] } = await tmdb<{ results?: Movie[] }>(key, path, {
     ...params,
     page,
+    // one language is a far smaller pool, so the vote floor comes down
+    ...(lang ? { with_original_language: lang, "vote_count.gte": 20 } : {}),
   });
   const items = toItems(results).slice(0, 20);
   cache.set(slot, { at: Date.now(), items });

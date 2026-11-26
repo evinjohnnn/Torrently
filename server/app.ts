@@ -825,7 +825,12 @@ export function createApp(config: Config, db: DB) {
     const list = z
       .enum(Object.keys(lists) as [ListName, ...ListName[]])
       .parse(req.params.list);
-    ok(res, await discover(config.TMDB_API_KEY, list, page(req)));
+    const lang = z
+      .string()
+      .regex(/^[a-z]{2}$/)
+      .optional()
+      .parse(req.query.lang || undefined);
+    ok(res, await discover(config.TMDB_API_KEY, list, page(req), lang));
   });
   app.get("/api/search", async (req, res) => {
     if (!config.TMDB_API_KEY)

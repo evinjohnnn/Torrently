@@ -11,6 +11,7 @@ import {
   type CSSProperties,
   type FormEvent,
   type KeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
@@ -432,8 +433,9 @@ function App() {
   return (
     <div
       // a playing video gets the page to itself: the page scrolls normally
-      // the open page scrolls like a catalogue; the others hold to one screen
-      className={`app-shell ${page === "open" || page === "library" || page === "favorites" || (page === "resource" && selected) ? "" : "fit"}`}
+      // the open page scrolls like a catalogue, settings outgrew one screen;
+      // the others hold to one screen
+      className={`app-shell ${page === "open" || page === "library" || page === "favorites" || page === "settings" || (page === "resource" && selected) ? "" : "fit"}`}
     >
       <aside className="sidebar">
         <nav aria-label="Main navigation">
@@ -704,113 +706,63 @@ function App() {
             </>
           )}
           {page === "settings" && (
-            <>
+            <div className="settings-page">
               <div className="page-heading compact-heading">
                 <h1>Settings</h1>
-                <p>Account, connection, and server storage.</p>
               </div>
-              <div className="settings-grid">
-                <section className="settings-section dash-panel">
-                  <h2>Account</h2>
-                  <div className="setting-row">
-                    <span>Signed in as</span>
-                    <strong>{session.user.email}</strong>
-                  </div>
-                  <div className="setting-row">
-                    <span>Session</span>
-                    <button className="button quiet" onClick={signOut}>
-                      <Icon name="logout" size={16} />
-                      Sign out
-                    </button>
-                  </div>
-                  <p className="fine-print">
-                    Account credentials and server limits are managed by the
-                    administrator in the deployment configuration.
-                  </p>
-                </section>
-                <section className="settings-section dash-panel">
-                  <h2>Connection</h2>
-                  {(
-                    [
-                      ["Application", health?.status],
-                      ["Torrent engine", health?.upstream],
-                      ["Database", health?.database],
-                    ] as Array<[string, string | boolean | undefined]>
-                  ).map(([label, value]) => (
-                    <div className="setting-row" key={label}>
-                      <span>{label}</span>
-                      <span
-                        className={`dash-pill ${value === "ok" || value === true ? "" : "coral"}`}
-                      >
-                        {value === undefined ? "Unavailable" : String(value)}
+              <div className="settings-list">
+                <SettingsSection
+                  title="Account"
+                  hint="Credentials and server limits are set in the server's configuration."
+                >
+                  <div className="label-rows">
+                    <div>
+                      <span className="label-grow">
+                        {session.user.email}
+                        <small>
+                          {session.user.admin ? "Administrator" : "Member"}
+                        </small>
                       </span>
+                      <button className="label-button" onClick={signOut}>
+                        Sign out
+                      </button>
                     </div>
-                  ))}
-                </section>
+                  </div>
+                </SettingsSection>
+                <SettingsSection
+                  title="Connection"
+                  hint="Checked every 30 seconds."
+                >
+                  <div className="label-rows">
+                    {(
+                      [
+                        ["Application", health?.status],
+                        ["Torrent engine", health?.upstream],
+                        ["Database", health?.database],
+                      ] as Array<[string, string | boolean | undefined]>
+                    ).map(([label, value]) => (
+                      <div key={label}>
+                        <span className="label-grow">{label}</span>
+                        <span
+                          className={`status-dot ${
+                            value === "ok" || value === true
+                              ? "good"
+                              : value === "degraded"
+                                ? "warn"
+                                : "bad"
+                          }`}
+                        >
+                          {value === undefined ? "unavailable" : String(value)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </SettingsSection>
                 <StreamPrefsSettings userId={session.user.id} />
                 {session.user.admin && <StreamSourcesSettings />}
-                <section className="settings-section dash-panel settings-wide">
-                  <h2>Storage and capacity</h2>
-                  {storage ? (
-                    <>
-                      <div className="storage-summary">
-                        {(
-                          [
-                            ["Free space", storage.free],
-                            ["Disk capacity", storage.total],
-                            ["Torrent cache", storage.cacheBytes],
-                          ] as Array<[string, number | null]>
-                        ).map(([label, value]) => (
-                          <div key={label}>
-                            <small>{label}</small>
-                            <strong>{bytes(value)}</strong>
-                          </div>
-                        ))}
-                      </div>
-                      {storage.total > 0 && (
-                        <meter
-                          className="storage-meter"
-                          min="0"
-                          max={storage.total}
-                          value={storage.total - storage.free}
-                          aria-label="Disk usage"
-                        />
-                      )}
-                      <div className="settings-rows">
-                        <div className="setting-row">
-                          <span>Active streams</span>
-                          <strong>{storage.activeStreams}</strong>
-                        </div>
-                        <div className="setting-row">
-                          <span>Active downloads</span>
-                          <strong>{storage.activeDownloads}</strong>
-                        </div>
-                        {Object.entries(storage.limits ?? {}).map(
-                          ([key, value]) => (
-                            <div className="setting-row" key={key}>
-                              <span>
-                                {limitLabels[key] ??
-                                  key.replace(/([A-Z])/g, " $1")}
-                              </span>
-                              <strong>
-                                {/Bytes$/.test(key) && typeof value === "number"
-                                  ? bytes(value)
-                                  : value}
-                              </strong>
-                            </div>
-                          ),
-                        )}
-                      </div>
-                    </>
-                  ) : (
-                    <p className="muted">
-                      Storage information is unavailable. Administrator access
-                      may be required.
-                    </p>
-                  )}
-                </section>
+                <StorageSettings storage={storage} />
               </div>
-            </>
+            </div>
           )}
         </main>
         <footer>
@@ -824,13 +776,96 @@ function App() {
   );
 }
 
+// one settings section: its name and a short note on the left, controls right
+function SettingsSection({
+  title,
+  hint,
+  children,
+}: {
+  title: string;
+  hint?: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className="label-section">
+      <div className="label-head">
+        <h2>{title}</h2>
+        {hint && <p>{hint}</p>}
+      </div>
+      <div className="label-body">{children}</div>
+    </section>
+  );
+}
+function StorageSettings({ storage }: { storage: Storage | null }) {
+  const [limits, setLimits] = useState(false);
+  return (
+    <SettingsSection title="Storage">
+      {storage ? (
+        <>
+          <div className="label-disk">
+            <p>
+              <span>
+                <b>{bytes(storage.free)}</b> free
+              </span>
+              <span>of {bytes(storage.total)}</span>
+            </p>
+            {storage.total > 0 && (
+              <meter
+                className="storage-meter"
+                min="0"
+                max={storage.total}
+                value={storage.total - storage.free}
+                aria-label="Disk usage"
+              />
+            )}
+          </div>
+          <button
+            className="label-link"
+            aria-expanded={limits}
+            onClick={() => setLimits(!limits)}
+          >
+            {limits ? "Hide server limits" : "Server limits"}
+          </button>
+          {limits && (
+            <dl className="label-limits">
+              {(
+                [
+                  ["Active streams", storage.activeStreams],
+                  ["Active downloads", storage.activeDownloads],
+                  ["Torrent cache", bytes(storage.cacheBytes)],
+                  ...Object.entries(storage.limits ?? {}).map(([key, value]) => [
+                    limitLabels[key] ?? key.replace(/([A-Z])/g, " $1"),
+                    /Bytes$/.test(key) && typeof value === "number"
+                      ? bytes(value)
+                      : value,
+                  ]),
+                ] as Array<[string, string | number]>
+              ).map(([label, value]) => (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>{value}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+        </>
+      ) : (
+        <p className="label-muted">
+          Storage information is unavailable. Administrator access may be
+          required.
+        </p>
+      )}
+    </SettingsSection>
+  );
+}
 const moveItem = <T,>(list: T[], from: number, to: number) => {
   const next = [...list];
   next.splice(to, 0, next.splice(from, 1)[0]);
   return next;
 };
-// a list the viewer orders by dragging a row, or with the arrows on touch and
-// keyboard; `onMove(next, false)` previews mid-drag, `true` is the final order
+// a list the viewer orders by dragging a row's handle (mouse or touch), or
+// with the arrow keys on the focused handle; `onMove(next, false)` previews
+// mid-drag, `true` is the final order
 function Reorder<T>({
   items,
   id,
@@ -844,46 +879,105 @@ function Reorder<T>({
   onMove: (next: T[], done: boolean) => void;
   children: (item: T) => ReactNode;
 }) {
+  const list = useRef<HTMLUListElement>(null);
   const [dragging, setDragging] = useState<string | null>(null);
+  // where the pointer holds the dragged row, and where the pointer is now
+  const drag = useRef<{ id: string; grab: number; y: number } | null>(null);
+  // each row's top last render, so moved rows can slide from where they were
+  const tops = useRef(new Map<string, number>());
+  const rows = () => [...(list.current?.children ?? [])] as HTMLElement[];
+  // the dragged row follows the pointer 1:1 from wherever layout put it
+  const place = () => {
+    const held = drag.current;
+    const row = rows().find((el) => el.dataset.id === held?.id);
+    if (!held || !row || !list.current) return;
+    const top = held.y - list.current.getBoundingClientRect().top - held.grab;
+    row.style.transform = `translateY(${top - row.offsetTop}px)`;
+  };
+  useLayoutEffect(() => {
+    for (const row of rows()) {
+      const key = row.dataset.id!;
+      const was = tops.current.get(key);
+      tops.current.set(key, row.offsetTop);
+      if (key === drag.current?.id || was === undefined) continue;
+      const shift = was - row.offsetTop;
+      if (!shift) continue;
+      row.style.transition = "none";
+      row.style.transform = `translateY(${shift}px)`;
+      void row.offsetHeight;
+      row.style.transition = "";
+      row.style.transform = "";
+    }
+    place();
+  });
+  const move = (event: ReactPointerEvent<HTMLElement>) => {
+    const held = drag.current;
+    if (!held || !list.current) return;
+    held.y = event.clientY;
+    const all = rows();
+    const from = items.findIndex((item) => id(item) === held.id);
+    const me = all[from];
+    // the slot is where the dragged row's centre now sits among the others
+    const centre =
+      held.y -
+      list.current.getBoundingClientRect().top -
+      held.grab +
+      me.offsetHeight / 2;
+    const to = all.filter(
+      (row, i) => i !== from && row.offsetTop + row.offsetHeight / 2 < centre,
+    ).length;
+    if (to !== from) onMove(moveItem(items, from, to), false);
+    else place();
+  };
+  const drop = () => {
+    const held = drag.current;
+    if (!held) return;
+    drag.current = null;
+    setDragging(null);
+    const row = rows().find((el) => el.dataset.id === held.id);
+    if (row) row.style.transform = "";
+    onMove(items, true);
+  };
   return (
-    <ul className="reorder">
+    <ul className="reorder" ref={list}>
       {items.map((item, i) => (
         <li
           key={id(item)}
+          data-id={id(item)}
           className={dragging === id(item) ? "dragging" : ""}
-          draggable
-          onDragStart={(event) => {
-            event.dataTransfer.effectAllowed = "move";
-            setDragging(id(item));
-          }}
-          onDragOver={(event) => {
-            if (dragging === null) return;
-            event.preventDefault();
-            const from = items.findIndex((x) => id(x) === dragging);
-            if (from !== i) onMove(moveItem(items, from, i), false);
-          }}
-          onDragEnd={() => {
-            setDragging(null);
-            onMove(items, true);
-          }}
         >
-          <span className="reorder-grip" aria-hidden="true" />
-          <span className="reorder-arrows">
-            <button
-              aria-label={`Move ${label(item)} up`}
-              disabled={i === 0}
-              onClick={() => onMove(moveItem(items, i, i - 1), true)}
-            >
-              <Icon name="chevron" size={13} />
-            </button>
-            <button
-              aria-label={`Move ${label(item)} down`}
-              disabled={i === items.length - 1}
-              onClick={() => onMove(moveItem(items, i, i + 1), true)}
-            >
-              <Icon name="chevron" size={13} />
-            </button>
-          </span>
+          <button
+            className="reorder-handle"
+            aria-label={`Reorder ${label(item)}`}
+            title="Drag to reorder, or use the arrow keys"
+            onPointerDown={(event) => {
+              if (event.button !== 0) return;
+              const row = event.currentTarget.closest("li")!;
+              event.currentTarget.setPointerCapture(event.pointerId);
+              drag.current = {
+                id: id(item),
+                grab: event.clientY - row.getBoundingClientRect().top,
+                y: event.clientY,
+              };
+              setDragging(id(item));
+            }}
+            onPointerMove={move}
+            onPointerUp={drop}
+            onPointerCancel={drop}
+            onKeyDown={(event) => {
+              const step =
+                event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
+              const to = i + step;
+              if (!step || to < 0 || to >= items.length) return;
+              event.preventDefault();
+              onMove(moveItem(items, i, to), true);
+              // the handle keeps focus as its row moves
+              const handle = event.currentTarget;
+              requestAnimationFrame(() => handle.focus());
+            }}
+          >
+            <span aria-hidden="true" />
+          </button>
           {children(item)}
         </li>
       ))}
@@ -923,12 +1017,10 @@ function StreamPrefsSettings({ userId }: { userId: string }) {
     }
   };
   return (
-    <section className="settings-section dash-panel settings-wide">
-      <h2>Stream preferences</h2>
-      <p className="settings-note">
-        Switched-off qualities are hidden from a movie's stream list, and Best
-        quality sorts in this order. Drag to reorder.
-      </p>
+    <SettingsSection
+      title="Stream preferences"
+      hint="Hidden qualities stay out of a movie's streams, and Best quality follows this order. Saved in this browser."
+    >
       <Reorder
         items={prefs.qualities}
         id={(q) => q.id}
@@ -938,7 +1030,8 @@ function StreamPrefsSettings({ userId }: { userId: string }) {
         {(quality) => (
           <>
             <span className="reorder-name">
-              {quality.id === "Other" ? "Other (480p and unlabelled)" : quality.id}
+              {quality.id}
+              {quality.id === "Other" && <small>480p and unlabelled</small>}
             </span>
             <Switch
               label={`Show ${quality.id}`}
@@ -955,13 +1048,10 @@ function StreamPrefsSettings({ userId }: { userId: string }) {
           </>
         )}
       </Reorder>
-      <label className="setting-row settings-language" htmlFor="stream-language">
-        <span>
-          Preferred language
-          <small>
-            Hides streams flagged only with other languages. Streams that name
-            no language stay.
-          </small>
+      <label className="label-language" htmlFor="stream-language">
+        <span className="label-grow">
+          Language
+          <small>Streams that name no language always stay.</small>
         </span>
         <select
           id="stream-language"
@@ -970,25 +1060,25 @@ function StreamPrefsSettings({ userId }: { userId: string }) {
             change({ ...prefs, language: event.target.value })
           }
         >
-          <option value="">Any language</option>
+          <option value="">Any</option>
           {LANGUAGE_NAMES.map((name) => (
             <option key={name}>{name}</option>
           ))}
         </select>
       </label>
-    </section>
+    </SettingsSection>
   );
 }
 const sourceKinds = {
   addon: {
     title: "Stremio addons",
-    note: "Movie streams from Stremio addons such as Torrentio. Paste the addon's manifest URL; stremio:// install links work too.",
+    note: "Paste an addon's manifest URL. stremio:// install links work too.",
     placeholder: "https://torrentio.strem.fun/manifest.json",
     empty: "No addons added yet",
   },
   torznab: {
     title: "Torrent indexers",
-    note: "Your own Jackett, Prowlarr or any Torznab feed. This server queries it, so a LAN address like http://192.168.1.10:9117 works.",
+    note: "Jackett, Prowlarr or any Torznab feed. This server does the searching, so LAN addresses work.",
     placeholder:
       "https://jackett.example.com/api/v2.0/indexers/all/results/torznab/api",
     empty: "No indexers added yet",
@@ -1045,12 +1135,7 @@ function StreamSourcesSettings() {
             );
         };
         return (
-          <section
-            key={kind}
-            className="settings-section dash-panel settings-wide"
-          >
-            <h2>{text.title}</h2>
-            <p className="settings-note">{text.note}</p>
+          <SettingsSection key={kind} title={text.title} hint={text.note}>
             <form
               className="source-add"
               onSubmit={async (event) => {
@@ -1097,7 +1182,7 @@ function StreamSourcesSettings() {
                 />
               )}
               <button
-                className="button primary"
+                className="label-add"
                 disabled={busy === `add-${kind}`}
               >
                 {busy === `add-${kind}` ? "Checking…" : "Add"}
@@ -1117,9 +1202,6 @@ function StreamSourcesSettings() {
               >
                 {(source) => (
                   <>
-                    <span className="source-mark" aria-hidden="true">
-                      {source.name.slice(0, 1).toUpperCase()}
-                    </span>
                     <span className="reorder-name">
                       {source.name}
                       <small>
@@ -1127,22 +1209,6 @@ function StreamSourcesSettings() {
                         {source.hasKey && " · API key set"}
                       </small>
                     </span>
-                    <button
-                      className="source-icon"
-                      aria-label={`Check ${source.name} again`}
-                      title="Check again and refresh its name"
-                      disabled={busy === source.id}
-                      onClick={() =>
-                        void run(kind, source.id, () =>
-                          send(
-                            `/api/admin/sources/${source.id}/refresh`,
-                            "POST",
-                          ),
-                        )
-                      }
-                    >
-                      <Icon name="refresh" size={16} />
-                    </button>
                     <Switch
                       label={`Use ${source.name}`}
                       checked={source.enabled}
@@ -1181,13 +1247,15 @@ function StreamSourcesSettings() {
               data?.fixed.map((url) => (
                 <p className="source-fixed" key={url}>
                   <span className="reorder-name">
-                    {new URL(url).hostname}
-                    <small>{url}</small>
+                    Built-in addon
+                    <small>
+                      {new URL(url).hostname} · set in the server's .env
+                    </small>
                   </span>
-                  <span className="dash-pill">STREAM_ADDONS</span>
+                  <span className="label-muted">Always on</span>
                 </p>
               ))}
-          </section>
+          </SettingsSection>
         );
       })}
     </>
@@ -2325,7 +2393,38 @@ const genres = [
   { id: "documentary", label: "Documentary" },
 ] as const;
 type Genre = (typeof genres)[number]["id"];
-type BrowseList = "trending" | (typeof browseRows)[number]["id"] | Genre;
+type BrowseList =
+  | "trending"
+  | "all"
+  | (typeof browseRows)[number]["id"]
+  | Genre;
+// original languages worth a filter, by ISO 639-1 code
+const languages = [
+  ["en", "English"],
+  ["hi", "Hindi"],
+  ["ta", "Tamil"],
+  ["te", "Telugu"],
+  ["ml", "Malayalam"],
+  ["kn", "Kannada"],
+  ["bn", "Bengali"],
+  ["mr", "Marathi"],
+  ["pa", "Punjabi"],
+  ["ko", "Korean"],
+  ["ja", "Japanese"],
+  ["zh", "Chinese"],
+  ["th", "Thai"],
+  ["id", "Indonesian"],
+  ["tl", "Filipino"],
+  ["es", "Spanish"],
+  ["pt", "Portuguese"],
+  ["fr", "French"],
+  ["de", "German"],
+  ["it", "Italian"],
+  ["ru", "Russian"],
+  ["tr", "Turkish"],
+  ["ar", "Arabic"],
+  ["fa", "Persian"],
+] as const;
 const REDUCE = "(prefers-reduced-motion: reduce)";
 const PAGE = 20;
 // a grid that grows a TMDB page at a time: the first page is the row's own
@@ -2348,19 +2447,25 @@ function Browse({
     start?: "streams";
   } | null>(null);
   const open = (item: DiscoverItem) => setMovie({ item });
-  const [rows, setRows] = useState<
-    Partial<Record<BrowseList, DiscoverItem[] | "failed">>
-  >({});
+  // keyed by list, or "list|lang" once a language narrows it
+  const [rows, setRows] = useState<Record<string, DiscoverItem[] | "failed">>(
+    {},
+  );
   // lists load when first needed: the rows at once, a genre when chosen
   const cancel = useRef(new AbortController());
-  const load = useCallback((id: BrowseList) => {
+  const load = useCallback((id: BrowseList, lang = "") => {
+    const slot = lang ? `${id}|${lang}` : id;
     setRows((now) => {
-      if (now[id] !== undefined) return now;
-      api<DiscoverItem[]>(`/api/discover/${id}`, {}, cancel.current.signal)
-        .then((items) => setRows((next) => ({ ...next, [id]: items })))
+      if (now[slot] !== undefined) return now;
+      api<DiscoverItem[]>(
+        `/api/discover/${id}${lang ? `?lang=${lang}` : ""}`,
+        {},
+        cancel.current.signal,
+      )
+        .then((items) => setRows((next) => ({ ...next, [slot]: items })))
         .catch(() => {
           if (!cancel.current.signal.aborted)
-            setRows((next) => ({ ...next, [id]: "failed" }));
+            setRows((next) => ({ ...next, [slot]: "failed" }));
         });
       return now;
     });
@@ -2375,9 +2480,14 @@ function Browse({
   const [pick, setPick] = useState<{ id: BrowseList; label: string } | null>(
     null,
   );
+  // the original language, over whatever genre or row is picked; with
+  // nothing picked it opens the whole catalogue in that language
+  const [lang, setLang] = useState("");
+  const langName = languages.find(([code]) => code === lang)?.[1];
   useEffect(() => {
-    if (pick) load(pick.id);
-  }, [pick, load]);
+    if (pick) load(pick.id, lang);
+    else if (lang) load("all", lang);
+  }, [pick, lang, load]);
   const [query, setQuery] = useState("");
   const typed = query.trim();
   // the last answer stays up, dimmed, while the next one is on its way
@@ -2460,10 +2570,18 @@ function Browse({
   const offline =
     trending === "failed" &&
     browseRows.every(({ id }) => rows[id] === "failed");
-  const focused = !!typed || !!pick;
+  // a language with no pick browses everything in that language
+  const shown = pick ?? (lang ? { id: "all" as const, label: "" } : null);
+  const focused = !!typed || !!shown;
   // the grid: its key for paging, its first page, and the pile under it
-  const key = typed ? `search:${found?.query ?? typed}` : pick?.id;
-  const first = typed ? found?.items : pick ? rows[pick.id] : undefined;
+  const slot = shown ? (lang ? `${shown.id}|${lang}` : shown.id) : undefined;
+  const key = typed ? `search:${found?.query ?? typed}` : slot;
+  const first = typed ? found?.items : slot ? rows[slot] : undefined;
+  const heading = typed
+    ? "Results"
+    : [langName, shown?.label || (lang ? "movies" : "")]
+        .filter(Boolean)
+        .join(" ");
   const pile = key ? piles[key] : undefined;
   const gridItems = Array.isArray(first)
     ? [...first, ...(pile?.items ?? [])]
@@ -2473,7 +2591,7 @@ function Browse({
   const moreUrl = (page: number) =>
     typed
       ? `/api/search?q=${encodeURIComponent(found!.query)}&page=${page}`
-      : `/api/discover/${pick!.id}?page=${page}`;
+      : `/api/discover/${shown!.id}?page=${page}${lang ? `&lang=${lang}` : ""}`;
   const genre = pick && genres.some((item) => item.id === pick.id)
     ? (pick.id as Genre)
     : null;
@@ -2535,6 +2653,7 @@ function Browse({
             <kbd aria-hidden="true">/</kbd>
           )}
         </label>
+        <LangMenu value={lang} onChange={setLang} />
         <GenreChips
           value={genre}
           onChange={(next) =>
@@ -2546,20 +2665,18 @@ function Browse({
           }
         />
       </div>
-      {typed || pick ? (
+      {typed || shown ? (
         <section
           key={key}
           className="browse-section"
-          aria-label={typed ? `Results for ${typed}` : pick!.label}
+          aria-label={typed ? `Results for ${typed}` : heading}
           aria-busy={typed ? found?.query !== typed : first === undefined}
         >
           {first === "failed" ? (
             <Empty
               icon="search"
               title={
-                typed
-                  ? "Search is unavailable"
-                  : `${pick!.label} is unavailable`
+                typed ? "Search is unavailable" : `${heading} is unavailable`
               }
               detail="TMDB did not answer. Try again in a moment."
             />
@@ -2572,7 +2689,7 @@ function Browse({
           ) : (
             <>
               <div className="browse-head">
-                <h2>{typed ? "Results" : pick!.label}</h2>
+                <h2>{heading}</h2>
                 {gridItems && (
                   <small>
                     {gridItems.length}
@@ -2584,7 +2701,10 @@ function Browse({
                   <button
                     type="button"
                     className="browse-back"
-                    onClick={() => setPick(null)}
+                    onClick={() => {
+                      setPick(null);
+                      setLang("");
+                    }}
                   >
                     <Icon name="close" size={14} />
                     Back
@@ -2809,6 +2929,96 @@ function GenreChips({
           </button>
         ))}
       </div>
+    </div>
+  );
+}
+// the language, in the same glass menu as the stream filters: one pick, a
+// search over the list, Escape or a click away to close
+function LangMenu({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (code: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const wrap = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (event: PointerEvent) => {
+      if (!wrap.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", away);
+    // opened from the foot of the first screen, the list would hang below it
+    wrap.current?.querySelector(".dd-pop")?.scrollIntoView({
+      block: "nearest",
+      behavior: matchMedia(REDUCE).matches ? "auto" : "smooth",
+    });
+    return () => document.removeEventListener("pointerdown", away);
+  }, [open]);
+  const name = languages.find(([code]) => code === value)?.[1];
+  const query = search.trim().toLowerCase();
+  const pick = (code: string) => {
+    onChange(code);
+    setOpen(false);
+    setSearch("");
+  };
+  return (
+    <div
+      className="dd-wrap lang"
+      ref={wrap}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || !open) return;
+        event.preventDefault();
+        event.stopPropagation();
+        setOpen(false);
+        wrap.current?.querySelector<HTMLElement>(".dd")?.focus();
+      }}
+    >
+      <button
+        type="button"
+        className={`dd ${value ? "set" : ""} ${open ? "open" : ""}`}
+        aria-expanded={open}
+        aria-haspopup="listbox"
+        onClick={() => setOpen(!open)}
+      >
+        {name ? <b>{name}</b> : "Any language"}
+        <Icon name="chevron" size={14} />
+      </button>
+      {open && (
+        <div className="dd-pop">
+          <label className="dd-search">
+            <Icon name="search" size={14} />
+            <input
+              autoFocus
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder={`Search ${languages.length} languages`}
+              aria-label="Search languages"
+            />
+          </label>
+          <div role="listbox" aria-label="Language">
+            {[["", "Any language"] as const, ...languages]
+              .filter(([, label]) => label.toLowerCase().includes(query))
+              .map(([code, label]) => (
+                <button
+                  key={code || "any"}
+                  type="button"
+                  role="option"
+                  aria-selected={code === value}
+                  className="dd-opt"
+                  onClick={() => pick(code)}
+                >
+                  <span className="dd-box" aria-hidden="true">
+                    <Icon name="check" size={10} />
+                  </span>
+                  <span className="dd-label">{label}</span>
+                </button>
+              ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

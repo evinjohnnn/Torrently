@@ -1891,6 +1891,61 @@ main {
     display: none;
   }
 }
+/* the language: the stream filters' glass menu, in a pill like the chips */
+.browse-bar .dd {
+  height: 36px;
+  padding: 0 12px 0 14px;
+  border-color: transparent;
+  border-radius: var(--pill);
+  background: rgb(var(--ink-rgb) / 0.06);
+  box-shadow: inset 0 0 0 1px rgb(var(--ink-rgb) / 0.12);
+  color: var(--text);
+}
+.browse-bar .dd:hover {
+  border-color: transparent;
+  background: rgb(var(--ink-rgb) / 0.12);
+}
+.browse-bar .dd.set {
+  border-color: transparent;
+  background: #fff;
+  box-shadow: 0 8px 24px -10px rgb(0 0 0 / 0.6);
+  color: #11131a;
+}
+.browse-bar .dd.set b {
+  color: inherit;
+}
+.browse-bar .dd.open {
+  border-color: transparent;
+  background: rgb(var(--ink-rgb) / 0.16);
+}
+.browse-bar .dd.set.open {
+  background: #fff;
+}
+/* frosted, over whatever the page shows beneath */
+.browse-bar .dd-pop {
+  width: 240px;
+  border: 0;
+  background: rgb(30 34 48 / 0.78);
+  -webkit-backdrop-filter: blur(30px) saturate(1.8);
+  backdrop-filter: blur(30px) saturate(1.8);
+  box-shadow:
+    inset 0 0 0 0.5px rgb(255 255 255 / 0.12),
+    inset 0 0.5px 0 rgb(255 255 255 / 0.16),
+    0 24px 48px -16px rgb(0 0 0 / 0.6);
+}
+.browse-bar .dd-opt[aria-selected="true"] .dd-box {
+  border-radius: 50%;
+}
+.browse-bar .dd-box {
+  border-radius: 50%;
+}
+@media (prefers-reduced-transparency: reduce) {
+  .browse-bar .dd-pop {
+    background: var(--menu-fill);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
 .genres {
   position: relative;
   min-width: 0;
@@ -2337,9 +2392,11 @@ main {
 
 @container (max-width: 760px) {
   .browse-bar {
-    flex-direction: column;
-    align-items: stretch;
+    flex-wrap: wrap;
     gap: 10px;
+  }
+  .browse-bar .genres {
+    flex-basis: 100%;
   }
   .finder,
   .finder:focus-within {
@@ -2995,103 +3052,185 @@ th:first-child {
 .settings-wide {
   grid-column: 1 / -1;
 }
-.settings-note {
-  max-width: 72ch;
-  margin: 0 0 14px;
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--text-2);
+/* label column: each section's name and note on the left, controls right */
+/* centred on wide screens so the rows don't stretch past easy reading */
+.settings-page {
+  width: 100%;
+  max-width: 1040px;
+  margin-inline: auto;
 }
-/* rows the viewer drags into order, with arrows for touch and keyboard */
-.reorder {
+.label-section {
   display: grid;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+  grid-template-columns: minmax(150px, 240px) minmax(0, 1fr);
+  gap: clamp(20px, 4vw, 48px);
+  padding: 26px 0;
+  border-top: 1px solid var(--hairline);
 }
-.reorder li {
+.label-head h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.label-head p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-3);
+}
+.label-body {
+  min-width: 0;
+  container: settings-body / inline-size;
+}
+.label-add {
+  flex: none;
+}
+.label-rows > div,
+.reorder li,
+.label-language,
+.source-fixed {
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 56px;
+  min-height: 48px;
+  margin: 0;
   padding: 8px 0;
-  border-bottom: 1px solid var(--hairline);
-  transition: opacity 200ms ease;
+  border-top: 1px solid var(--hairline);
+  font-size: 14px;
 }
-.reorder li.dragging {
-  opacity: 0.45;
+.label-rows > :first-child,
+.reorder li:first-child {
+  border-top: 0;
 }
-.reorder-grip {
-  flex: none;
-  width: 10px;
-  height: 16px;
-  cursor: grab;
-  background: radial-gradient(circle, var(--text-3) 1.2px, transparent 1.6px)
-    0 0 / 5px 5px;
-}
-.reorder-arrows {
-  display: inline-flex;
-  flex-direction: column;
-}
-.reorder-arrows button {
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 18px;
-  border-radius: 6px;
-  color: var(--text-3);
-  transition:
-    background-color 200ms ease,
-    color 200ms ease;
-}
-.reorder-arrows button:first-child svg {
-  transform: rotate(-90deg);
-}
-.reorder-arrows button:last-child svg {
-  transform: rotate(90deg);
-}
-.reorder-arrows button:disabled {
-  cursor: default;
-  opacity: 0.3;
-}
+.label-grow,
 .reorder-name {
   flex: 1;
   min-width: 0;
-  font-size: 14px;
-  font-weight: 500;
 }
+.label-grow small,
 .reorder-name small {
   display: block;
-  margin-top: 2px;
+  margin-top: 1px;
   font-size: 12px;
-  font-weight: 400;
   color: var(--text-3);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.label-muted {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-3);
+}
+.label-button {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 8px;
+  background: rgb(var(--ink-rgb) / 0.07);
+  font-size: 13px;
+  font-weight: 500;
+  transition:
+    background-color 200ms ease,
+    transform 160ms var(--ease);
+}
+.label-button:active,
+.label-add:active {
+  transform: scale(0.97);
+}
+.status-dot {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.status-dot::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--good-ink);
+}
+.status-dot.warn::before {
+  background: #d9a23a;
+}
+.status-dot.bad::before {
+  background: var(--bad-ink);
+}
+.reorder {
+  /* rows measure their offsetTop from the list while dragging */
+  position: relative;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.reorder li {
+  position: relative;
+  /* rows that make room slide over; the held row follows the pointer */
+  transition: transform 220ms var(--ease);
+}
+.reorder li.dragging {
+  z-index: 1;
+  transition: none;
+  /* lifted rows get a little room around them without shifting content */
+  margin-inline: -10px;
+  padding-inline: 10px;
+  border-radius: 10px;
+  border-top-color: transparent;
+  background: var(--menu-fill);
+  box-shadow: 0 10px 30px -10px rgb(0 0 0 / 0.45);
+}
+.reorder li.dragging + li {
+  border-top-color: transparent;
+}
+.reorder-handle {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 32px;
+  margin-left: -6px;
+  border-radius: 8px;
+  color: var(--text-3);
+  cursor: grab;
+  /* the page mustn't scroll when a finger drags the handle */
+  touch-action: none;
+  transition:
+    background-color 200ms ease,
+    color 200ms ease;
+}
+.reorder-handle span {
+  width: 10px;
+  height: 16px;
+  background: radial-gradient(circle, currentColor 1.3px, transparent 1.7px) 0
+    0 / 5px 5.33px;
+}
+.reorder li.dragging .reorder-handle {
+  cursor: grabbing;
+  color: var(--text);
+}
 .switch {
   appearance: none;
   position: relative;
   flex: none;
-  width: 40px;
-  height: 24px;
+  width: 38px;
+  height: 22px;
   margin: 0;
   border-radius: var(--pill);
   background: rgb(var(--ink-rgb) / 0.18);
   cursor: pointer;
-  transition: background-color 200ms ease;
+  transition: background-color 220ms ease;
 }
 .switch::after {
   content: "";
   position: absolute;
   top: 2px;
   left: 2px;
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
   background: #fff;
-  box-shadow: 0 2px 6px rgb(0 0 0 / 0.2);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.3);
   transition: transform 240ms var(--ease);
 }
 .switch:checked {
@@ -3100,84 +3239,119 @@ th:first-child {
 .switch:checked::after {
   transform: translateX(16px);
 }
-.settings-language > span {
-  display: grid;
-  gap: 2px;
-}
-.settings-language small {
-  font-size: 12px;
-  color: var(--text-3);
-}
-.settings-language select,
+.label-language select,
 .source-add input {
-  height: 40px;
-  padding: 0 12px;
-  border: 1px solid var(--glass-line);
-  border-radius: var(--r-sm);
-  background: var(--well);
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  background: rgb(var(--ink-rgb) / 0.05);
   color: var(--text);
-  font-size: 14px;
+  font-size: 13px;
 }
 .source-add {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
 }
 .source-add input {
-  flex: 1 1 280px;
+  flex: 1 1 220px;
+  min-width: 0;
+  height: 36px;
 }
 .source-add .source-key {
-  flex: 0 1 200px;
+  flex: 0 1 150px;
+}
+.label-add {
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 8px;
+  background: var(--fill-ink);
+  color: var(--on-text);
+  font-size: 13px;
+  font-weight: 600;
+  transition: transform 160ms var(--ease);
 }
 .source-error {
-  margin: 0 0 8px;
-  font-size: 13px;
+  margin: 0 0 6px;
+  font-size: 12px;
   color: var(--bad-ink);
-}
-.source-mark {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  background: rgb(var(--ink-rgb) / 0.08);
-  font-size: 15px;
-  font-weight: 700;
 }
 .source-icon {
   display: grid;
   place-items: center;
   flex: none;
-  width: 34px;
-  height: 34px;
-  border-radius: var(--pill);
-  color: var(--text-2);
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  color: var(--text-3);
   transition:
     background-color 200ms ease,
-    color 200ms ease,
-    transform 160ms var(--ease);
-}
-.source-icon:active {
-  transform: scale(0.94);
+    color 200ms ease;
 }
 .source-empty {
   margin: 0;
-  padding: 28px 0 12px;
-  text-align: center;
-  font-size: 14px;
+  padding: 12px 0;
+  font-size: 13px;
   color: var(--text-3);
 }
-.source-fixed {
+.label-disk {
+  display: grid;
+  gap: 10px;
+  padding: 4px 0 12px;
+}
+.label-disk p {
   display: flex;
-  align-items: center;
-  gap: 12px;
+  justify-content: space-between;
   margin: 0;
-  padding: 12px 0 4px;
+  font-size: 14px;
+  color: var(--text-2);
+}
+.label-disk b {
+  font-weight: 600;
+  color: var(--text);
+}
+.label-disk .storage-meter {
+  margin: 0;
+  height: 6px;
+}
+.label-disk .storage-meter::-webkit-meter-optimum-value,
+.label-disk .storage-meter::-webkit-meter-suboptimum-value,
+.label-disk .storage-meter::-webkit-meter-even-less-good-value {
+  background: var(--accent);
+}
+.label-disk .storage-meter::-moz-meter-bar {
+  background: var(--accent);
+}
+.label-link {
+  padding: 0;
+  font-size: 13px;
+  color: var(--text-2);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--text-3);
+}
+.label-limits {
+  margin: 10px 0 0;
+}
+.label-limits div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 7px 0;
+  border-top: 1px solid var(--hairline);
+  font-size: 13px;
+}
+.label-limits dt {
+  color: var(--text-2);
+}
+.label-limits dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
 }
 @media (hover: hover) and (pointer: fine) {
-  .reorder-arrows button:not(:disabled):hover,
+  .reorder-handle:hover,
   .source-icon:hover {
     background: var(--hover);
     color: var(--text);
@@ -3185,10 +3359,32 @@ th:first-child {
   .source-icon.danger:hover {
     color: var(--bad-ink);
   }
+  .label-button:hover {
+    background: rgb(var(--ink-rgb) / 0.12);
+  }
+  .label-link:hover {
+    color: var(--text);
+  }
 }
-@media (pointer: coarse) {
-  .reorder-grip {
-    display: none;
+.label-language .label-grow small {
+  white-space: normal;
+}
+@media (max-width: 720px) {
+  .label-section {
+    grid-template-columns: 1fr;
+    gap: 12px;
+    padding: 22px 0;
+  }
+}
+/* when the controls column is narrow (a phone, or a tablet beside the
+   labels) the indexer's address takes its own line, key and Add share the
+   next; the addon's address keeps Add beside it */
+@container settings-body (max-width: 560px) {
+  .source-add:has(.source-key) input:first-child {
+    flex-basis: 100%;
+  }
+  .source-add .source-key {
+    flex: 1 1 0;
   }
 }
 .app-shell .settings-section {
