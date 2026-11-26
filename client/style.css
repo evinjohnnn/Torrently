@@ -456,9 +456,6 @@ body:has(.app-shell) {
     color 200ms var(--ease),
     transform 200ms var(--ease);
 }
-.nav-item:hover {
-  transform: translateY(-1px);
-}
 .nav-item.active {
   background: var(--fill-ink);
   border-color: var(--fill-ink);
@@ -471,20 +468,6 @@ body:has(.app-shell) {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
-}
-.nav-count {
-  position: absolute;
-  top: -3px;
-  right: -5px;
-  font-family: var(--font-mono);
-  font-size: 10px;
-  line-height: 16px;
-  min-width: 18px;
-  padding: 0 4px;
-  border-radius: var(--pill);
-  background: var(--blue);
-  color: #fff;
-  box-shadow: 0 0 0 2px var(--bg);
 }
 /* settings and sign-out sit at the foot of the rail */
 .nav-settings {
@@ -585,7 +568,7 @@ body:has(.app-shell) {
   color: var(--text);
 }
 .round-button:hover {
-  background: var(--fill-ink);
+  background-color: var(--fill-ink);
   color: var(--on-text);
 }
 .main-shell {
@@ -793,7 +776,7 @@ main {
     color 200ms var(--ease);
 }
 .button:hover {
-  background: var(--button-hover);
+  background-color: var(--button-hover);
   border-color: rgb(var(--ink-rgb) / 0.16);
 }
 .button.primary {
@@ -1195,13 +1178,6 @@ main {
 :root[data-theme="dark"] .drifting .open-intro > p {
   text-shadow: 0 2px 24px rgb(0 0 0 / 0.5);
 }
-/* and the light ink on the light wall with a glow in the clearing's grey */
-:root:not([data-theme="dark"]) .drifting .open-intro h1,
-:root:not([data-theme="dark"]) .drifting .open-intro > p {
-  text-shadow:
-    0 0 6px rgb(232 234 238 / 0.9),
-    0 0 22px rgb(232 234 238 / 0.9);
-}
 /* no frame: the still sits to the right and dissolves into the page on
    every side, and the copy reads on the page itself in theme colors */
 .billboard {
@@ -1337,7 +1313,7 @@ main {
 .poster-row-arrow {
   position: absolute;
   top: 10px;
-  bottom: 58px;
+  bottom: 78px;
   z-index: 2;
   display: grid;
   place-items: center;
@@ -1431,25 +1407,6 @@ main {
 .open-card {
   scroll-snap-align: start;
   text-decoration: none;
-}
-.poster-rating {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 8px;
-  border-radius: var(--pill);
-  background: rgb(0 0 0 / 0.55);
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
-  font-size: 11.5px;
-  font-weight: 600;
-  color: #fff;
-}
-.poster-rating svg {
-  color: #f5c84c;
 }
 .open-card.skeleton .poster {
   background: rgb(var(--ink-rgb) / 0.07);
@@ -1562,34 +1519,893 @@ main {
   overflow-wrap: anywhere;
   text-shadow: 0 1px 12px rgb(0 0 0 / 0.35);
 }
-.open-card:hover .poster,
-.open-card:focus-visible .poster {
-  transform: scale(1.05);
-  box-shadow:
-    inset 0 0 0 1px rgb(255 255 255 / 0.18),
-    0 26px 44px -22px rgba(20, 24, 40, 0.6);
+/* a lift, not a scale: scaling crops against the row's scroll edges */
+@media (hover: hover) and (pointer: fine) {
+  .open-card:hover .poster {
+    transform: translateY(-4px);
+    box-shadow:
+      inset 0 0 0 1px rgb(255 255 255 / 0.18),
+      0 26px 44px -22px rgba(20, 24, 40, 0.6);
+  }
 }
 .open-card:active .poster {
-  transform: translateY(-2px) scale(0.98);
+  transform: scale(0.97);
+  transition-duration: 120ms;
 }
 .open-card-text {
   min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 2px;
+  /* room for a two-line title plus meta, kept below the meta so a short
+     title has no gap under it */
+  min-height: 56px;
   padding: 0 2px;
 }
 .open-card strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
   font-size: 13.5px;
   font-weight: 500;
+  line-height: 1.3;
+}
+.open-card small {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.open-card-rating {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-weight: 600;
+}
+.coming {
+  padding: 1px 8px;
+  border-radius: var(--pill);
+  background: rgb(var(--ink-rgb) / 0.07);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.open-card-rating svg {
+  color: #e0a92a;
+  fill: currentColor;
+}
+
+/* ───────── Browse (the library page) ───────── */
+.browse {
+  container-type: inline-size;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 34px;
+}
+/* the hero folds to nothing while the page is being used: a grid row
+   from 1fr to 0fr, so the bar and grid rise to meet the hand */
+.hero-fold {
+  display: grid;
+  grid-template-rows: 1fr;
+  margin-bottom: -34px;
+  transition:
+    grid-template-rows 560ms var(--ease-in-out),
+    opacity 300ms var(--ease);
+}
+.hero-fold > div {
+  min-height: 0;
+  overflow: hidden;
+}
+.browse.focused .hero-fold {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  pointer-events: none;
+}
+/* full width, no frame: the still bleeds off the top and sides of the page
+   and melts into the ground below, where the rows begin */
+.hero {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: flex-end;
+  min-height: clamp(520px, 80vh, 860px);
+  margin: -20px 0 0;
+  padding: 0 0 92px;
+  color: #fff;
+}
+.hero-img {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
+  opacity: 0;
+  scale: 1.06;
+  transition:
+    opacity 1.4s var(--ease-in-out),
+    scale 14s linear;
+}
+.hero-img.active {
+  opacity: 1;
+  scale: 1;
+}
+/* a shade from the left where the copy sits, and the fade into the page */
+.hero::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    linear-gradient(90deg, rgb(41 47 66 / 0.9) 0%, rgb(41 47 66 / 0.45) 38%, transparent 68%),
+    linear-gradient(0deg, var(--bg) 0%, rgb(41 47 66 / 0.6) 18%, transparent 42%),
+    linear-gradient(180deg, rgb(41 47 66 / 0.5), transparent 20%);
+}
+.hero-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+  width: min(620px, 100%);
+  padding: 0 44px;
+}
+/* the copy rises in, line by line, with each film */
+.hero-copy > * {
+  animation: hero-in 760ms var(--ease) both;
+}
+.hero-copy > :nth-child(2) {
+  animation-delay: 70ms;
+}
+.hero-copy > :nth-child(3) {
+  animation-delay: 140ms;
+}
+.hero-copy > :nth-child(4) {
+  animation-delay: 210ms;
+}
+@keyframes hero-in {
+  from {
+    opacity: 0;
+    translate: 0 16px;
+  }
+}
+.hero-title {
+  margin: 0;
+  font-size: clamp(38px, 5.6vw, 76px);
+  font-weight: 700;
+  line-height: 0.96;
+  letter-spacing: -0.04em;
+  text-wrap: balance;
+  text-shadow: 0 2px 40px rgb(0 0 0 / 0.5);
+}
+.hero-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 500;
+  color: rgb(255 255 255 / 0.88);
+  font-variant-numeric: tabular-nums;
+}
+.hero-rank {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+.hero-rank::before {
+  content: "";
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  background: #e50914;
+  box-shadow: 0 4px 12px -4px rgb(229 9 20 / 0.8);
+}
+.hero-meta .coming {
+  background: rgb(255 255 255 / 0.16);
+}
+.hero-overview {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.5;
+  color: rgb(255 255 255 / 0.88);
+  text-shadow: 0 1px 20px rgb(0 0 0 / 0.5);
+}
+.hero-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 8px;
+}
+.hero-play,
+.hero-info {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 0 26px 0 20px;
+  border: 0;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 180ms var(--ease),
+    transform 160ms var(--ease);
+}
+.hero-play {
+  background: #fff;
+  color: #0c0d12;
+}
+.hero-play svg {
+  fill: currentColor;
+}
+.hero-play:hover {
+  background: rgb(255 255 255 / 0.82);
+}
+.hero-info {
+  background: rgb(109 109 110 / 0.6);
+  color: #fff;
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+.hero-info:hover {
+  background: rgb(109 109 110 / 0.42);
+}
+.hero-play:active,
+.hero-info:active {
+  transform: scale(0.97);
+}
+.hero-dots {
+  position: absolute;
+  right: 20px;
+  bottom: 96px;
+  display: flex;
+  gap: 5px;
+}
+.hero-dots button {
+  position: relative;
+  width: 12px;
+  height: 3px;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: rgb(255 255 255 / 0.35);
+  cursor: pointer;
+  transition:
+    width 360ms var(--ease),
+    background-color 200ms var(--ease);
+}
+.hero-dots button::before {
+  content: "";
+  position: absolute;
+  inset: -12px -3px;
+}
+.hero-dots button:hover {
+  background: rgb(255 255 255 / 0.6);
+}
+.hero-dots button[aria-selected="true"] {
+  width: 28px;
+  background: #fff;
+}
+/* search and genres on one line under the hero; the finder is
+   smoked glass, lit on focus, and the white pill slides between chips */
+.browse-bar {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.finder {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  width: 300px;
+  height: 44px;
+  padding: 0 10px 0 16px;
+  border-radius: var(--pill);
+  background: rgb(10 12 18 / 0.5);
+  color: rgb(255 255 255 / 0.72);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.08),
+    0 0 0 1px rgb(255 255 255 / 0.1);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  backdrop-filter: blur(20px) saturate(140%);
+  cursor: text;
+  transition:
+    width 320ms var(--ease),
+    background-color 200ms var(--ease),
+    box-shadow 200ms var(--ease);
+}
+.finder:hover {
+  background: rgb(10 12 18 / 0.6);
+}
+.finder:focus-within {
+  width: 380px;
+  background: rgb(10 12 18 / 0.74);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.1),
+    0 0 0 1px rgb(255 255 255 / 0.5),
+    0 0 0 5px rgb(255 255 255 / 0.1);
+}
+.finder input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: #fff;
+  font-size: 15px;
+}
+.finder input::placeholder {
+  color: rgb(255 255 255 / 0.66);
+}
+.finder input::-webkit-search-cancel-button {
+  display: none;
+}
+.finder kbd {
+  display: grid;
+  place-items: center;
+  min-width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  background: rgb(255 255 255 / 0.1);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.14);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: rgb(255 255 255 / 0.7);
+}
+.finder-clear {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.12);
+  color: #fff;
+  cursor: pointer;
+  transition:
+    background-color 160ms var(--ease),
+    transform 160ms var(--ease);
+}
+.finder-clear:hover {
+  background: rgb(255 255 255 / 0.2);
+}
+.finder-clear:active {
+  transform: scale(0.92);
+}
+@media (hover: none) {
+  .finder kbd {
+    display: none;
+  }
+}
+.genres {
+  position: relative;
+  min-width: 0;
+  flex: 1;
+}
+.genres-track {
+  position: relative;
+  display: flex;
+  gap: 8px;
+  padding: 4px 20px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 20px, #000 calc(100% - 20px), transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 20px, #000 calc(100% - 20px), transparent);
+}
+.genres-track::-webkit-scrollbar {
+  display: none;
+}
+.genres-pill {
+  position: absolute;
+  top: 4px;
+  left: 0;
+  width: var(--w);
+  height: 36px;
+  border-radius: var(--pill);
+  background: #fff;
+  box-shadow: 0 8px 24px -10px rgb(0 0 0 / 0.6);
+  translate: var(--x) 0;
+  transition:
+    translate 380ms var(--ease),
+    width 380ms var(--ease);
+}
+.chip {
+  position: relative;
+  flex: none;
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid rgb(var(--ink-rgb) / 0.12);
+  border-radius: var(--pill);
+  background: rgb(var(--ink-rgb) / 0.06);
+  color: var(--text);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 180ms var(--ease),
+    border-color 180ms var(--ease),
+    color 220ms var(--ease),
+    transform 160ms var(--ease);
+}
+.chip:hover {
+  background: rgb(var(--ink-rgb) / 0.12);
+}
+.chip:active {
+  transform: scale(0.96);
+}
+.chip[aria-pressed="true"] {
+  border-color: transparent;
+  background: transparent;
+  color: #11131a;
+}
+
+/* landscape cards: the still with the title on it; a poster, taller, when
+   a film has none. They grow under the pointer the way Netflix's do, after
+   a beat, so a sweep across the row does not set every card off */
+.wide-card {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 8px;
+  background: #1d2130;
+  color: #fff;
+  font: inherit;
+  text-align: left;
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.08),
+    0 14px 30px -20px rgb(0 0 0 / 0.7);
+  cursor: pointer;
+  scroll-snap-align: start;
+  transition:
+    transform 260ms var(--ease),
+    box-shadow 260ms var(--ease);
+}
+.wide-card img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 600ms var(--ease);
+}
+.wide-card.tall img {
+  object-position: center 20%;
+}
+.wide-card-text {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 36px 14px 12px;
+  background: linear-gradient(0deg, rgb(8 9 14 / 0.9), rgb(8 9 14 / 0.5) 55%, transparent);
+}
+.wide-card strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  text-shadow: 0 1px 8px rgb(0 0 0 / 0.5);
+}
+.wide-card small {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: rgb(255 255 255 / 0.72);
+  font-variant-numeric: tabular-nums;
+}
+.wide-card .coming {
+  background: rgb(255 255 255 / 0.16);
+}
+.wide-card.skeleton {
+  background: rgb(var(--ink-rgb) / 0.07);
+  box-shadow: none;
+  animation: skeleton-pulse 1.2s ease-in-out infinite alternate;
+}
+@media (hover: hover) and (pointer: fine) {
+  .wide-card:hover {
+    z-index: 2;
+    transform: scale(1.06);
+    box-shadow:
+      inset 0 0 0 1px rgb(255 255 255 / 0.16),
+      0 30px 50px -22px rgb(0 0 0 / 0.85);
+    transition-delay: 90ms;
+  }
+  .wide-card:hover img {
+    transform: scale(1.04);
+    transition-delay: 90ms;
+  }
+}
+.wide-card:active {
+  transform: scale(0.98);
+  transition-delay: 0ms;
+}
+/* rows of wide cards: fewer across than posters, and room for the grow */
+.poster-row.wide .poster-row-track {
+  --n: 5;
+  padding: 14px 2px 18px;
+}
+.poster-row.wide .poster-row-arrow {
+  top: 14px;
+  bottom: 18px;
+}
+@container (min-width: 1500px) {
+  .poster-row.wide .poster-row-track {
+    --n: 6;
+  }
+}
+@container (max-width: 1100px) {
+  .poster-row.wide .poster-row-track {
+    --n: 4;
+  }
+}
+@container (max-width: 900px) {
+  .poster-row.wide .poster-row-track {
+    --n: 3;
+  }
+}
+@container (max-width: 700px) {
+  .poster-row.wide .poster-row-track {
+    --n: 2.3;
+  }
+}
+@container (max-width: 560px) {
+  .poster-row.wide .poster-row-track {
+    --n: 1.6;
+  }
+}
+/* a row's "View all" next to its heading */
+.poster-row-head {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+}
+.poster-row-head h2 {
+  margin-bottom: 6px;
+}
+.poster-row-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  opacity: 0;
+  transition:
+    color 160ms var(--ease),
+    opacity 200ms var(--ease);
+}
+.poster-row:hover .poster-row-more,
+.poster-row-more:focus-visible,
+.poster-row:focus-within .poster-row-more {
+  opacity: 1;
+}
+@media (hover: none) {
+  .poster-row-more {
+    opacity: 1;
+  }
+}
+.poster-row-more svg {
+  transition: translate 180ms var(--ease);
+}
+.poster-row-more:hover {
+  color: var(--text);
+}
+.poster-row-more:hover svg {
+  translate: 3px 0;
+}
+
+/* the grid under the bar: for a search, a genre, or a whole row */
+.browse-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin: 0 0 16px;
+}
+.browse-head h2 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.browse-head small {
+  font-size: 13.5px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.browse-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: var(--pill);
+  background: rgb(var(--ink-rgb) / 0.08);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color 160ms var(--ease),
+    transform 160ms var(--ease);
+}
+.browse-back:hover {
+  background: rgb(var(--ink-rgb) / 0.14);
+}
+.browse-back:active {
+  transform: scale(0.96);
+}
+.browse-section {
+  animation: browse-in 480ms var(--ease) both;
+}
+.wide-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(224px, 1fr));
+  gap: 22px 16px;
+  padding: 6px 2px;
+  transition: opacity 200ms var(--ease);
+}
+.wide-grid.stale {
+  opacity: 0.5;
+}
+/* the first dozen cards arrive in a quick cascade; the rest are already there */
+.wide-grid > .wide-card:not(.skeleton) {
+  animation: browse-in 440ms var(--ease) both;
+  animation-delay: calc(var(--i, 0) * 28ms);
+}
+@keyframes browse-in {
+  from {
+    opacity: 0;
+    translate: 0 12px;
+  }
+}
+.show-more {
+  align-self: center;
+  margin: 28px auto 0;
+  min-width: 160px;
+}
+
+/* top ten: a big outlined numeral, the poster tucked over its right side */
+.poster-row.ranked .poster-row-track {
+  grid-auto-columns: calc(
+    (100% - (var(--n) * 0.7 - 1) * var(--gap)) / (var(--n) * 0.7)
+  );
+}
+.poster-row.ranked .open-card {
+  position: relative;
+  padding-left: 34%;
+}
+.rank {
+  position: absolute;
+  left: 0;
+  bottom: -0.1em;
+  z-index: 0;
+  font-size: clamp(110px, 15cqi, 210px);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.08em;
+  color: var(--bg);
+  -webkit-text-stroke: 3px rgb(var(--ink-rgb) / 0.42);
+  paint-order: stroke;
+  user-select: none;
+}
+.poster-row.ranked .poster {
+  z-index: 1;
+}
+.poster-row.ranked .poster-row-arrow {
+  bottom: 12px;
+}
+
+/* more like this: a strip of posters at the foot of the details sheet */
+.movie-related {
+  padding: 26px 0 0;
+}
+.movie-related h3 {
+  margin: 0 0 12px 32px;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: rgb(245 245 247 / 0.86);
+}
+.movie-related-track {
+  display: flex;
+  gap: 10px;
+  padding: 4px 32px 8px;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 32px, #000 calc(100% - 32px), transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 32px, #000 calc(100% - 32px), transparent);
+}
+.movie-related-track::-webkit-scrollbar {
+  display: none;
+}
+.related-card {
+  flex: none;
+  width: 108px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #fff;
+  font: inherit;
+  text-align: left;
+  scroll-snap-align: start;
+  cursor: pointer;
+}
+.related-card img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  object-fit: cover;
+  border-radius: 10px;
+  background: #22242c;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1);
+  transition:
+    transform 220ms var(--ease),
+    box-shadow 220ms var(--ease);
+}
+.related-card span {
+  display: block;
+  margin-top: 8px;
+  overflow: hidden;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.3;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.open-card small {
-  font-size: 12px;
-  color: var(--text-3);
+.related-card small {
+  font-size: 11.5px;
+  color: rgb(245 245 247 / 0.6);
 }
+/* the row's place while TMDB answers: same size as a card, so nothing jumps */
+.related-card.skeleton {
+  display: block;
+  cursor: default;
+}
+.related-card.skeleton::before,
+.related-card.skeleton::after {
+  content: "";
+  display: block;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 0.07);
+  animation: skeleton-pulse 1.2s ease-in-out infinite alternate;
+}
+.related-card.skeleton::before {
+  aspect-ratio: 2 / 3;
+}
+.related-card.skeleton::after {
+  width: 72%;
+  height: 12px;
+  margin: 10px 0 21px;
+  border-radius: 4px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .related-card:hover img {
+    transform: translateY(-3px);
+    box-shadow:
+      inset 0 0 0 1px rgb(255 255 255 / 0.2),
+      0 16px 30px -14px rgb(0 0 0 / 0.8);
+  }
+}
+.related-card:active img {
+  transform: scale(0.97);
+}
+
+/* rows ease up as they scroll in, on the scroll itself: no observer, and
+   nothing moves for anyone who asked for less motion */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .browse > .poster-row {
+      animation: browse-in linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 45%;
+    }
+  }
+}
+
+@container (max-width: 760px) {
+  .browse-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .finder,
+  .finder:focus-within {
+    width: 100%;
+  }
+  .genres-track {
+    padding: 4px 4px;
+  }
+  .wide-grid {
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 16px 10px;
+  }
+}
+@container (max-width: 560px) {
+  .browse {
+    gap: 26px;
+  }
+  .hero-fold {
+    margin-bottom: -26px;
+  }
+  .hero {
+    min-height: min(78svh, 620px);
+    padding-bottom: 70px;
+  }
+  .hero-img {
+    object-position: 35% center;
+  }
+  .hero::after {
+    background:
+      linear-gradient(0deg, var(--bg) 0%, rgb(41 47 66 / 0.75) 28%, rgb(41 47 66 / 0.25) 52%, transparent 70%),
+      linear-gradient(180deg, rgb(41 47 66 / 0.5), transparent 20%);
+  }
+  .hero-copy {
+    gap: 10px;
+    padding: 0 16px;
+  }
+  .hero-overview {
+    -webkit-line-clamp: 2;
+    font-size: 14.5px;
+  }
+  .hero-actions {
+    width: 100%;
+  }
+  .hero-play,
+  .hero-info {
+    flex: 1;
+    justify-content: center;
+    min-height: 46px;
+    padding: 0 14px;
+    font-size: 15px;
+  }
+  /* the dots would sit on the buttons; the hero turns on its own there */
+  .hero-dots {
+    display: none;
+  }
+  .browse-head h2 {
+    font-size: 19px;
+  }
+  .movie-related h3 {
+    margin-left: 20px;
+  }
+  .movie-related-track {
+    padding: 4px 20px 8px;
+  }
+}
+
 .open-hints {
   display: flex;
   flex-wrap: wrap;
@@ -2179,6 +2995,202 @@ th:first-child {
 .settings-wide {
   grid-column: 1 / -1;
 }
+.settings-note {
+  max-width: 72ch;
+  margin: 0 0 14px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+/* rows the viewer drags into order, with arrows for touch and keyboard */
+.reorder {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.reorder li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--hairline);
+  transition: opacity 200ms ease;
+}
+.reorder li.dragging {
+  opacity: 0.45;
+}
+.reorder-grip {
+  flex: none;
+  width: 10px;
+  height: 16px;
+  cursor: grab;
+  background: radial-gradient(circle, var(--text-3) 1.2px, transparent 1.6px)
+    0 0 / 5px 5px;
+}
+.reorder-arrows {
+  display: inline-flex;
+  flex-direction: column;
+}
+.reorder-arrows button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 18px;
+  border-radius: 6px;
+  color: var(--text-3);
+  transition:
+    background-color 200ms ease,
+    color 200ms ease;
+}
+.reorder-arrows button:first-child svg {
+  transform: rotate(-90deg);
+}
+.reorder-arrows button:last-child svg {
+  transform: rotate(90deg);
+}
+.reorder-arrows button:disabled {
+  cursor: default;
+  opacity: 0.3;
+}
+.reorder-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 500;
+}
+.reorder-name small {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.switch {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 40px;
+  height: 24px;
+  margin: 0;
+  border-radius: var(--pill);
+  background: rgb(var(--ink-rgb) / 0.18);
+  cursor: pointer;
+  transition: background-color 200ms ease;
+}
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.2);
+  transition: transform 240ms var(--ease);
+}
+.switch:checked {
+  background: var(--accent);
+}
+.switch:checked::after {
+  transform: translateX(16px);
+}
+.settings-language > span {
+  display: grid;
+  gap: 2px;
+}
+.settings-language small {
+  font-size: 12px;
+  color: var(--text-3);
+}
+.settings-language select,
+.source-add input {
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--glass-line);
+  border-radius: var(--r-sm);
+  background: var(--well);
+  color: var(--text);
+  font-size: 14px;
+}
+.source-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.source-add input {
+  flex: 1 1 280px;
+}
+.source-add .source-key {
+  flex: 0 1 200px;
+}
+.source-error {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: var(--bad-ink);
+}
+.source-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: rgb(var(--ink-rgb) / 0.08);
+  font-size: 15px;
+  font-weight: 700;
+}
+.source-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--pill);
+  color: var(--text-2);
+  transition:
+    background-color 200ms ease,
+    color 200ms ease,
+    transform 160ms var(--ease);
+}
+.source-icon:active {
+  transform: scale(0.94);
+}
+.source-empty {
+  margin: 0;
+  padding: 28px 0 12px;
+  text-align: center;
+  font-size: 14px;
+  color: var(--text-3);
+}
+.source-fixed {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  padding: 12px 0 4px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .reorder-arrows button:not(:disabled):hover,
+  .source-icon:hover {
+    background: var(--hover);
+    color: var(--text);
+  }
+  .source-icon.danger:hover {
+    color: var(--bad-ink);
+  }
+}
+@media (pointer: coarse) {
+  .reorder-grip {
+    display: none;
+  }
+}
 .app-shell .settings-section {
   margin: 0;
 }
@@ -2542,9 +3554,6 @@ footer > span {
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .nav-count {
-    display: none;
-  }
   /* labels already sit under each icon in the dock, so the floating
      tooltip (built for the vertical rail) stays hidden here */
   .nav-tip {
@@ -2894,8 +3903,7 @@ footer > span {
   box-shadow: none;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
-}
-/* the bar sits a step lighter than the wash, with the panels' rim and lift */
+}/* the bar sits a step lighter than the wash, with the panels' rim and lift */
 .app-shell .topbar > .liquid-glass {
   background-color: var(--topbar-fill);
   /* dressed like the panels: their fill, their frost, their lift; no shine */
@@ -3103,7 +4111,7 @@ footer > span {
 }
 .sort-button:hover,
 .sort-button[aria-expanded="true"] {
-  background: var(--raised);
+  background-color: var(--raised);
 }
 .sort-button:focus-visible,
 .sort-list:focus-visible {
@@ -3282,8 +4290,7 @@ footer > span {
   color: var(--on-text);
 }
 @media (max-width: 760px) {
-  .topbar-exit,
-  .topbar-theme {
+  .topbar-exit {
     width: 40px;
     height: 40px;
   }
@@ -3436,44 +4443,36 @@ footer > span {
   background: var(--hover);
 }
 
-/* hover lifts only where there is a real hover */
-@media not all and (hover: hover) and (pointer: fine) {
-  .app-shell .nav-item:hover {
-    transform: none;
-  }
-}
-/* the desktop rail is a dock of rounded-square tiles that magnify by the
-   pointer's nearness: dockLayout (main.tsx) sets --dock-size (the tile's
-   real width and height, so tiles push each other and the gap holds) and
-   --dock-shift (the group's slide that keeps the pointer's spot under it).
-   Icons keep their size; only the box grows. Under reduced motion neither
-   variable is set and only the hover fill fades. */
+/* the desktop rail: rounded-square tiles that stay put. Hover is a soft
+   fill that comes in quickly and leaves a little slower; a press dips. */
 @media (min-width: 761px) {
   .app-shell .sidebar nav {
     gap: 14px;
   }
   .app-shell .sidebar .nav-item {
-    width: var(--dock-size, 44px);
-    height: var(--dock-size, 44px);
     border-radius: 14px;
-    transform: translateY(var(--dock-shift, 0px));
     transition:
-      width 180ms cubic-bezier(0.2, 0.8, 0.2, 1),
-      height 180ms cubic-bezier(0.2, 0.8, 0.2, 1),
-      transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1),
-      background-color 200ms var(--ease),
-      color 200ms var(--ease);
-  }
-  /* rides the corner as the tile grows, never scaled with it */
-  .app-shell .sidebar .nav-count {
-    top: -6px;
-    right: -6px;
+      background-color 240ms var(--ease),
+      color 240ms var(--ease),
+      scale 160ms var(--ease);
   }
 }
 @media (min-width: 761px) and (hover: hover) and (pointer: fine) {
   /* only the tile under the pointer lightens; the active one stays filled */
   .app-shell .sidebar .nav-item:not(.active, .nav-exit):hover {
-    background: var(--raised);
+    background-color: rgba(255, 255, 255, 0.6);
+    transition-duration: 120ms, 120ms, 160ms;
+  }
+  :root[data-theme="dark"]
+    .app-shell
+    .sidebar
+    .nav-item:not(.active, .nav-exit):hover {
+    background-color: rgba(255, 255, 255, 0.14);
+  }
+}
+@media (min-width: 761px) and (prefers-reduced-motion: no-preference) {
+  .app-shell .sidebar .nav-item:active {
+    scale: 0.94;
   }
 }
 
@@ -3531,16 +4530,16 @@ footer > span {
   border-color: transparent;
   box-shadow: 0 24px 48px -36px rgba(55, 65, 95, 0.35);
 }
-/* theme and sign-out: the rail's foot on desktop; on phones the dock is
-   full, so they sit in the top bar's corner */
-.app-shell :is(.topbar-exit, .topbar-theme) {
+/* sign-out: the rail's foot on desktop; on phones the dock is full, so it
+   sits in the top bar's corner */
+.app-shell .topbar-exit {
   display: none;
 }
 @media (max-width: 760px) {
-  .app-shell :is(.topbar-exit, .topbar-theme) {
+  .app-shell .topbar-exit {
     display: inline-flex;
   }
-  .app-shell .sidebar nav :is(.nav-exit, .nav-theme) {
+  .app-shell .sidebar nav .nav-exit {
     display: none;
   }
 }
@@ -3558,89 +4557,219 @@ footer > span {
 /* ───────── Movie dialog ───────── */
 
 .movie-dialog {
-  width: min(720px, calc(100vw - 32px));
+  /* a small cinema: the sheet stays dark in both themes, like a TV app */
+  color-scheme: dark;
+  --ink-rgb: 245 245 247;
+  --fill-ink: var(--text);
+  --bg: #161618;
+  --text: #f5f5f7;
+  --text-2: rgba(235, 235, 245, 0.68);
+  --text-3: rgba(235, 235, 245, 0.44);
+  --on-text: #161618;
+  /* the olive, lifted for a dark ground */
+  --accent: #bccd74;
+  --accent-text: #bccd74;
+  --glass-line: rgba(255, 255, 255, 0.1);
+  --hairline: rgba(255, 255, 255, 0.08);
+  --hover: rgba(255, 255, 255, 0.07);
+  --menu-fill: #242427;
+  width: min(780px, calc(100vw - 32px));
   max-height: calc(100dvh - 48px);
   padding: 0;
-  border: 1px solid var(--glass-line);
-  border-radius: var(--r-lg);
-  background: var(--menu-fill);
+  border: 0;
+  border-radius: 22px;
+  /* the poster as the ground; a scroll container's background stays put */
+  background: var(--bg) var(--art, none) center / cover no-repeat;
   color: var(--text);
-  box-shadow: var(--glass-drop);
+  box-shadow:
+    /* covers the sharp poster at the rim, where a fractional edge let a
+       hairline of it show past the blurred sheet */
+    inset 0 0 0 2px var(--bg),
+    0 0 0 0.5px rgba(255, 255, 255, 0.12),
+    0 50px 100px -30px rgba(0, 0, 0, 0.8);
   overflow: auto;
   overscroll-behavior: contain;
+  /* still scrolls; the bar just stays out of the artwork */
+  scrollbar-width: none;
+}
+.movie-dialog::-webkit-scrollbar {
+  display: none;
 }
 .movie-dialog[open] {
-  animation: movie-in 220ms var(--ease);
+  animation: movie-in 320ms var(--ease);
 }
 .movie-dialog::backdrop {
-  background: rgb(0 0 0 / 0.5);
-  -webkit-backdrop-filter: blur(4px);
-  backdrop-filter: blur(4px);
+  background: rgb(0 0 0 / 0.6);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
 }
 @keyframes movie-in {
   from {
     opacity: 0;
-    transform: translateY(8px) scale(0.98);
+    transform: translateY(8px) scale(0.96);
   }
 }
+/* each page blurs the poster behind it into one tinted material */
 .movie-sheet {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 18px;
-  padding: 24px;
+  padding-bottom: 24px;
+  background: rgb(14 14 16 / 0.55);
+  -webkit-backdrop-filter: blur(60px) saturate(1.6);
+  backdrop-filter: blur(60px) saturate(1.6);
+}
+/* the dialog holds its height across a page change; the page fills it, so a
+   short page (no streams) never leaves raw poster showing underneath */
+.movie-view {
+  min-height: inherit;
+}
+@media (prefers-reduced-transparency: reduce) {
+  .movie-sheet {
+    background: var(--bg);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
 }
 .movie-close {
   position: absolute;
-  top: 14px;
-  right: 14px;
+  z-index: 2;
+  top: 16px;
+  right: 16px;
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  width: 32px;
+  height: 32px;
   border: 0;
   border-radius: var(--pill);
-  background: transparent;
-  color: var(--text-2);
-  cursor: pointer;
-}
-.movie-close:hover {
-  background: var(--hover);
+  background: rgb(0 0 0 / 0.4);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
   color: var(--text);
+  cursor: pointer;
+  transition:
+    background-color 200ms ease,
+    transform 160ms var(--ease);
 }
-.movie-head {
-  display: grid;
-  grid-template-columns: 150px 1fr;
-  gap: 20px;
-  align-items: start;
+.movie-hero {
+  position: relative;
+  aspect-ratio: 16 / 7;
+  min-height: 220px;
 }
-.movie-poster {
+.movie-hero img {
+  position: absolute;
+  inset: 0;
   width: 100%;
-  aspect-ratio: 2 / 3;
+  height: 100%;
   object-fit: cover;
-  border-radius: var(--r-sm);
-  background: rgb(var(--ink-rgb) / 0.07);
+  object-position: center 25%;
+  /* melts into the poster-tinted sheet instead of a flat colour */
+  -webkit-mask-image: linear-gradient(180deg, #000 35%, transparent 98%);
+  mask-image: linear-gradient(180deg, #000 35%, transparent 98%);
 }
-.movie-info {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 10px;
+/* fades the art into the sheet and darkens the side the title sits on */
+.movie-hero::after {
+  content: "";
+  position: absolute;
+  /* a pixel past the edge hides the image's antialiased seam */
+  inset: 0 0 -1px;
+  background: linear-gradient(90deg, rgb(14 14 16 / 0.6), transparent 60%);
 }
-.movie-info h2 {
+.movie-title {
+  position: absolute;
+  z-index: 1;
+  left: 32px;
+  right: 32px;
+  bottom: 16px;
+}
+.movie-title p {
   margin: 0;
-  padding-right: 36px;
-  font-size: 22px;
-  line-height: 1.15;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+.movie-title h2 {
+  margin: 6px 0 0;
+  font-size: 40px;
+  font-weight: 700;
+  line-height: 1.02;
+  letter-spacing: -0.03em;
   text-wrap: balance;
+  text-shadow: 0 2px 24px rgb(0 0 0 / 0.4);
+}
+.movie-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 20px 32px 0;
+}
+.movie-play,
+.movie-round {
+  border: 0;
+  color: var(--text);
+  cursor: pointer;
+  transition:
+    transform 160ms var(--ease),
+    background-color 200ms ease,
+    color 200ms ease;
+}
+.movie-play {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 22px;
+  border-radius: 12px;
+  background: var(--text);
+  color: #000;
+  font-size: 15px;
+  font-weight: 600;
+}
+.movie-play svg {
+  fill: currentColor;
+}
+.movie-round {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--pill);
+  background: rgb(255 255 255 / 0.12);
+}
+.movie-round[aria-pressed="true"] {
+  background: var(--text);
+  color: #000;
+}
+/* the save ribbon fills once saved, like Instagram's */
+.movie-save[aria-pressed="true"] svg {
+  fill: currentColor;
+}
+.movie-play:active,
+.movie-round:active,
+.movie-close:active {
+  transform: scale(0.96);
+}
+@media (hover: hover) and (pointer: fine) {
+  .movie-play:hover {
+    background: #fff;
+  }
+  .movie-round:hover:not([aria-pressed="true"]) {
+    background: rgb(255 255 255 / 0.2);
+  }
+  .movie-close:hover {
+    background: rgb(0 0 0 / 0.6);
+  }
 }
 .movie-facts {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 4px 12px;
-  margin: 0;
-  font-size: 13.5px;
+  margin: 0 0 0 auto;
+  font-size: 13px;
   color: var(--text-2);
 }
 .movie-score {
@@ -3650,64 +4779,30 @@ footer > span {
   font-weight: 600;
   color: var(--text);
 }
-.movie-score svg,
-.movie-stars .on svg {
-  color: #e0a92e;
+.movie-badge {
+  padding: 0 5px;
+  border: 1px solid var(--text-3);
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 17px;
+  letter-spacing: 0.04em;
 }
-.movie-marks {
-  display: inline-flex;
-  border: 1px solid var(--glass-line);
-  border-radius: var(--r-sm);
-  overflow: hidden;
+.movie-score svg {
+  color: #ffd60a;
+  fill: currentColor;
 }
-.movie-marks button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  border: 0;
-  background: transparent;
-  color: var(--text-2);
-  font: inherit;
-  font-size: 12.5px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color 160ms var(--ease);
-}
-.movie-marks button + button {
-  border-left: 1px solid var(--glass-line);
-}
-.movie-marks button:hover {
-  background: var(--hover);
-  color: var(--text);
-}
-.movie-marks button[aria-pressed="true"] {
-  color: var(--accent-text);
-  background: rgb(var(--ink-rgb) / 0.06);
-}
-.movie-stars {
-  display: flex;
-  gap: 2px;
-}
-.movie-stars button {
+.movie-body {
   display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border: 0;
-  border-radius: var(--pill);
-  background: transparent;
-  color: var(--text-3);
-  cursor: pointer;
-}
-.movie-stars button:hover {
-  background: var(--hover);
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: 28px;
+  padding: 26px 32px 0;
 }
 .movie-overview {
   margin: 0;
-  font-size: 14px;
-  line-height: 1.55;
-  color: var(--text-2);
+  font-size: 15px;
+  line-height: 1.5;
+  color: rgb(245 245 247 / 0.86);
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 4;
@@ -3718,7 +4813,7 @@ footer > span {
 }
 .movie-more,
 .movie-tmdb {
-  margin-top: -6px;
+  margin-top: 6px;
   padding: 0;
   border: 0;
   background: none;
@@ -3733,26 +4828,185 @@ footer > span {
   align-items: center;
   gap: 5px;
   margin-top: 0;
+  color: var(--text-2);
   text-decoration: none;
+  transition: color 200ms ease;
 }
-.movie-credit {
-  margin: 0;
-  font-size: 13.5px;
+.movie-tmdb:hover {
+  color: var(--text);
+}
+.movie-credits {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  font-size: 13px;
   line-height: 1.45;
 }
-.movie-credit span {
+.movie-credits dl {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+}
+.movie-credits dt {
   color: var(--text-3);
+}
+.movie-credits dd {
+  margin: 0;
 }
 .movie-tabs {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 16px;
+  margin: 24px 32px 0;
+  border-bottom: 0.5px solid var(--glass-line);
+  scroll-margin-top: 16px;
 }
 .movie-tabs [role="tablist"] {
   display: flex;
-  gap: 8px;
+  gap: 26px;
   margin-right: auto;
+}
+.movie-panel {
+  padding: 16px 32px 0;
+}
+/* details and streams are two pages of one sheet: streams push in from
+   the right, going back slides the details in from the left */
+.movie-view[hidden] {
+  display: none;
+}
+.movie-view[data-moved] {
+  animation: movie-push 300ms var(--ease);
+}
+.movie-view.back[data-moved] {
+  animation-name: movie-pop;
+}
+@keyframes movie-push {
+  from {
+    opacity: 0;
+    transform: translateX(32px);
+  }
+}
+@keyframes movie-pop {
+  from {
+    opacity: 0;
+    transform: translateX(-32px);
+  }
+}
+.movie-play small {
+  display: grid;
+  place-items: center;
+  min-width: 34px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: var(--pill);
+  background: rgb(0 0 0 / 0.1);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  animation: movie-count 200ms ease;
+}
+@keyframes movie-count {
+  from {
+    opacity: 0;
+  }
+}
+.movie-play small.wait::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid rgb(0 0 0 / 0.2);
+  border-top-color: rgb(0 0 0 / 0.7);
+  border-radius: 50%;
+  animation: movie-spin 700ms linear infinite;
+}
+@keyframes movie-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+/* the streams page's nav bar stays put while the list scrolls */
+.movie-bar {
+  position: sticky;
+  z-index: 3;
+  top: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  background: rgb(14 14 16 / 0.45);
+  -webkit-backdrop-filter: blur(20px) saturate(1.6);
+  backdrop-filter: blur(20px) saturate(1.6);
+  border-bottom: 0.5px solid var(--glass-line);
+}
+.movie-bar-title {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  margin: -6px;
+  padding: 6px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 200ms ease;
+}
+.movie-bar img {
+  width: 32px;
+  aspect-ratio: 2 / 3;
+  border-radius: 5px;
+  object-fit: cover;
+  background: var(--hover);
+}
+.movie-bar strong {
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+.movie-bar small {
+  margin-top: 1px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.movie-bar strong,
+.movie-bar small {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.movie-bar .movie-close {
+  position: static;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--pill);
+  background: rgb(255 255 255 / 0.1);
+  color: var(--text);
+  cursor: pointer;
+  transition:
+    background-color 200ms ease,
+    transform 160ms var(--ease);
+}
+@media (hover: hover) and (pointer: fine) {
+  .movie-bar .movie-close:hover {
+    background: rgb(255 255 255 / 0.18);
+  }
+  .movie-bar-title:hover {
+    background: var(--hover);
+  }
+}
+.movie-bar + .movie-tabs {
+  margin-top: 8px;
 }
 /* HEVC / HDR: on shows them, off hides them */
 .movie-switch {
@@ -4112,30 +5366,79 @@ footer > span {
 .movie-sort button {
   border-color: transparent;
 }
-.movie-size {
-  font-family: var(--font-mono);
-  font-size: 12px;
+/* on the poster material: filled glass capsules, sort as a segmented control */
+.movie-dialog .dd {
+  border-color: transparent;
+  background: rgb(255 255 255 / 0.08);
+}
+.movie-dialog .dd:hover {
+  border-color: transparent;
+  background: rgb(255 255 255 / 0.13);
+}
+.movie-dialog .dd.set {
+  border-color: transparent;
+  background: rgb(255 255 255 / 0.18);
+}
+.movie-dialog .dd.open {
+  border-color: transparent;
+  background: rgb(255 255 255 / 0.2);
   color: var(--text);
-  white-space: nowrap;
+}
+/* menus are frosted glass too, not a flat grey box */
+.movie-dialog .dd-pop {
+  border: 0;
+  background: rgb(44 44 48 / 0.72);
+  -webkit-backdrop-filter: blur(30px) saturate(1.8);
+  backdrop-filter: blur(30px) saturate(1.8);
+  box-shadow:
+    inset 0 0 0 0.5px rgb(255 255 255 / 0.12),
+    inset 0 0.5px 0 rgb(255 255 255 / 0.16),
+    0 24px 48px -16px rgb(0 0 0 / 0.6);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .movie-dialog .dd-pop {
+    background: var(--menu-fill);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+.movie-dialog .movie-sort {
+  gap: 0;
+  padding: 2px;
+  border-radius: 9px;
+  background: rgb(255 255 255 / 0.08);
+}
+.movie-dialog .movie-sort button {
+  border: 0;
+  border-radius: 7px;
 }
 .movie-empty .movie-more {
   margin: 4px auto 0;
 }
 .movie-tabs button {
-  padding: 7px 14px;
-  border: 1px solid var(--glass-line);
-  border-radius: var(--r-sm);
-  background: transparent;
-  color: var(--text-2);
+  position: relative;
+  padding: 12px 0;
+  border: 0;
+  background: none;
+  color: var(--text-3);
   font: inherit;
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 600;
   cursor: pointer;
+  transition: color 200ms ease;
 }
 .movie-tabs button[aria-selected="true"] {
-  border-color: var(--accent);
-  color: var(--accent-text);
-  background: rgb(var(--ink-rgb) / 0.05);
+  color: var(--text);
+}
+.movie-tabs button[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -0.5px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--text);
 }
 .movie-empty {
   display: flex;
@@ -4151,7 +5454,6 @@ footer > span {
   font-size: 12.5px;
   color: var(--text-3);
 }
-.movie-streams,
 .movie-reviews {
   display: flex;
   flex-direction: column;
@@ -4160,52 +5462,224 @@ footer > span {
   padding: 0;
   list-style: none;
 }
+/* glass panes on the sheet's material */
+.movie-best,
+.movie-streams {
+  background: rgb(255 255 255 / 0.07);
+  box-shadow:
+    inset 0 0.5px 0 rgb(255 255 255 / 0.14),
+    0 12px 32px -14px rgb(0 0 0 / 0.5);
+}
+.movie-best {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  padding: 20px;
+  border-radius: 18px;
+}
+.movie-best-why {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+.movie-best-why svg {
+  fill: currentColor;
+}
+.movie-best h3 {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+  overflow-wrap: anywhere;
+}
+.movie-best p {
+  margin: -4px 0 0;
+  font-size: 15px;
+  color: var(--text-2);
+}
+.movie-best-stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  font-size: 13px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.movie-best-stats > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.movie-best-stats b {
+  color: var(--text);
+  font-weight: 600;
+}
+.movie-best .movie-play {
+  margin-top: 4px;
+  border-radius: var(--pill);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .movie-best,
+  .movie-streams {
+    background: #232326;
+  }
+}
+.movie-best .movie-play:active {
+  transform: scale(0.96);
+}
+/* outlined format badges, the way Apple TV marks 4K and Dolby Vision */
+.movie-formats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.movie-formats span {
+  display: inline-grid;
+  place-items: center;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px currentColor;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  line-height: 1;
+  color: var(--text-2);
+}
+.movie-formats span:first-child {
+  background: var(--text-2);
+  box-shadow: none;
+  color: var(--bg);
+}
+.seed-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 1.5px;
+  height: 10px;
+}
+.seed-bars i {
+  width: 3px;
+  border-radius: 1px;
+  background: rgb(255 255 255 / 0.22);
+}
+.seed-bars i:nth-child(1) {
+  height: 4px;
+}
+.seed-bars i:nth-child(2) {
+  height: 6px;
+}
+.seed-bars i:nth-child(3) {
+  height: 8px;
+}
+.seed-bars i:nth-child(4) {
+  height: 10px;
+}
+.seed-bars i.on {
+  background: var(--text);
+}
+.seed-bars.weak i.on {
+  background: #ff9f0a;
+}
+.movie-others {
+  margin: 20px 4px 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+/* an inset grouped list: one rounded group, hairlines between rows */
+.movie-streams {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-radius: 14px;
+  overflow: hidden;
+}
+.movie-streams li {
+  position: relative;
+}
+/* hairlines start at the text, and step aside for a pressed row */
+.movie-streams li + li::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 16px;
+  right: 0;
+  border-top: 0.5px solid var(--glass-line);
+  pointer-events: none;
+}
+.movie-streams li:has(> button:active)::before,
+.movie-streams li:has(> button:active) + li::before {
+  opacity: 0;
+}
 .movie-streams button {
   width: 100%;
   display: grid;
-  grid-template-columns: auto 1fr auto auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
-  padding: 10px 12px;
-  border: 1px solid var(--hairline);
-  border-radius: var(--r-sm);
+  min-height: 44px;
+  padding: 10px 16px;
+  border: 0;
   background: transparent;
   color: var(--text);
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition:
-    background-color 160ms var(--ease),
-    border-color 160ms var(--ease);
+  /* the highlight lands on press, then fades on release */
+  transition: background-color 250ms ease;
+  -webkit-tap-highlight-color: transparent;
 }
-.movie-streams button:hover {
-  background: var(--hover);
-  border-color: var(--glass-line);
+@media (hover: hover) and (pointer: fine) {
+  .movie-streams button:hover {
+    background: var(--hover);
+  }
 }
 .movie-streams button:active {
-  transform: scale(0.99);
+  background: rgb(255 255 255 / 0.14);
+  transition: none;
 }
-.movie-streams span {
+.movie-streams button:focus-visible {
+  outline-offset: -3px;
+  border-radius: 14px;
+}
+.movie-version {
   min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  display: grid;
+  gap: 1px;
 }
-.movie-streams strong {
-  font-size: 13.5px;
-  font-weight: 500;
-  overflow-wrap: anywhere;
-}
-.movie-streams small {
-  font-size: 12px;
-  color: var(--text-3);
-}
-.movie-streams em {
-  font-style: normal;
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--text-2);
+.movie-version :is(strong, small) {
+  overflow: hidden;
   white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.movie-version strong {
+  font-size: 15px;
+  font-weight: 500;
+}
+.movie-version small {
+  font-size: 13px;
+  color: var(--text-2);
+}
+.movie-stream-stats {
+  display: grid;
+  justify-items: end;
+  gap: 3px;
+  font-size: 13px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.movie-stream-stats > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 .movie-reviews li {
   padding: 12px 14px;
@@ -4227,19 +5701,185 @@ footer > span {
   overflow-wrap: anywhere;
 }
 @media (max-width: 560px) {
-  .movie-sheet {
-    padding: 18px 16px;
+  .movie-actions,
+  .movie-body,
+  .movie-panel {
+    padding-inline: 18px;
   }
-  .movie-head {
-    grid-template-columns: 96px 1fr;
-    gap: 14px;
+  .movie-title {
+    left: 18px;
+    right: 18px;
   }
-  .movie-streams em {
-    display: none;
+  .movie-title h2 {
+    font-size: 28px;
+  }
+  /* the pill takes the whole row, the save button sits below it */
+  .movie-play {
+    flex: 1 0 100%;
+    justify-content: center;
+    height: 48px;
+    white-space: nowrap;
+  }
+  .movie-tabs {
+    margin-inline: 18px;
+  }
+  .movie-facts {
+    margin-left: 0;
+    width: 100%;
+  }
+  .movie-body {
+    grid-template-columns: 1fr;
+    gap: 18px;
+  }
+  .movie-best h3 {
+    font-size: 24px;
+  }
+  .movie-best .movie-play {
+    justify-content: center;
+    width: 100%;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .movie-dialog[open] {
+  .movie-dialog[open],
+  .movie-view[data-moved] {
     animation: none;
   }
+}
+
+/* ───────── Liquid glass (Expo GlassView, iOS 26) ───────── */
+/* clear glass over the wash: a thin fill with a diagonal sheen and a light
+   frost that lifts colour; no lit rim, the edge is the frost's own */
+.app-shell {
+  --lg-fill: rgba(255, 255, 255, 0.2);
+  --lg-sheen: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.38),
+    rgba(255, 255, 255, 0.06) 42%,
+    rgba(255, 255, 255, 0) 62%,
+    rgba(255, 255, 255, 0.14)
+  );
+  --lg-frost: blur(14px) saturate(180%) brightness(1.04);
+  /* an empty shadow, not none, so "var(--lg-rim), var(--lg-drop)" stays valid */
+  --lg-rim: 0 0 #0000;
+  --lg-drop:
+    0 1px 2px rgba(16, 20, 24, 0.06), 0 18px 40px -22px rgba(30, 40, 80, 0.38);
+  --lg-tint-rim: 0 0 #0000;
+}
+:root[data-theme="dark"] .app-shell {
+  --lg-fill: rgba(255, 255, 255, 0.07);
+  --lg-sheen: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.14),
+    rgba(255, 255, 255, 0.02) 42%,
+    rgba(255, 255, 255, 0) 62%,
+    rgba(255, 255, 255, 0.05)
+  );
+  --lg-frost: blur(18px) saturate(160%);
+  --lg-drop: 0 18px 40px -22px rgba(0, 0, 0, 0.6);
+}
+
+/* containers */
+.app-shell
+  :is(
+    .topbar > .liquid-glass,
+    .library-list,
+    .table-wrap,
+    .player-panel,
+    .settings-section,
+    .dash-panel,
+    .empty,
+    .message,
+    .storage-summary > div
+  ) {
+  background: var(--lg-sheen), var(--lg-fill);
+  border-color: transparent;
+  box-shadow: var(--lg-rim), var(--lg-drop);
+  -webkit-backdrop-filter: var(--lg-frost);
+  backdrop-filter: var(--lg-frost);
+}
+.app-shell .topbar > .liquid-glass {
+  background-image: var(--lg-sheen) !important;
+  -webkit-backdrop-filter: var(--lg-frost) !important;
+  backdrop-filter: var(--lg-frost) !important;
+}
+/* pills: zero specificity, so their own hover and active states still win;
+   the rail's tiles only on desktop, where the phone dock is its own glass */
+.app-shell
+  :where(
+    .round-button,
+    .button:not(.primary, .danger, .quiet),
+    .sort-button,
+    .search-field,
+    .magnet-field
+  ),
+:root[data-theme="dark"] .app-shell .magnet-field {
+  background: var(--lg-sheen), var(--lg-fill);
+  border-color: transparent;
+  box-shadow: var(--lg-rim), var(--lg-drop);
+  -webkit-backdrop-filter: var(--lg-frost);
+  backdrop-filter: var(--lg-frost);
+}
+.app-shell :is(.button.primary, .pager-number.active) {
+  box-shadow:
+    var(--lg-tint-rim),
+    0 14px 28px -14px rgba(14, 16, 22, 0.5);
+}
+@media (min-width: 761px) {
+  /* no frost: there is only the plain wash behind them to blur */
+  .app-shell :where(.sidebar .nav-item:not(.nav-exit)) {
+    background: var(--lg-sheen), var(--lg-fill);
+    border-color: transparent;
+    box-shadow: var(--lg-rim), var(--lg-drop);
+  }
+  .app-shell .sidebar :is(.nav-item.active, .nav-exit) {
+    box-shadow:
+      var(--lg-tint-rim),
+      0 14px 28px -14px rgba(14, 16, 22, 0.5);
+  }
+}
+/* "clear" buttons let more through than "regular" containers */
+.app-shell
+  :where(.round-button, .button:not(.primary, .danger, .quiet), .sort-button) {
+  --lg-fill: rgba(255, 255, 255, 0.12);
+}
+:root[data-theme="dark"]
+  .app-shell
+  :where(.round-button, .button:not(.primary, .danger, .quiet), .sort-button) {
+  --lg-fill: rgba(255, 255, 255, 0.05);
+}
+/* the magnet field sits over the poster wall: denser, so the link reads */
+.app-shell .magnet-field {
+  --lg-fill: rgba(255, 255, 255, 0.55);
+}
+:root[data-theme="dark"] .app-shell .magnet-field {
+  --lg-fill: rgba(41, 47, 66, 0.6);
+}
+/* isInteractive: a pressed pill swells under the finger and springs back */
+@media (prefers-reduced-motion: no-preference) {
+  .app-shell :is(.round-button, .button, .sort-button) {
+    transition:
+      background-color 200ms var(--ease),
+      border-color 200ms var(--ease),
+      color 200ms var(--ease),
+      scale 320ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  .app-shell
+    :is(.round-button, .button, .sort-button):active:not(:disabled) {
+    scale: 1.05;
+    transition-duration: 200ms, 200ms, 200ms, 120ms;
+  }
+}
+/* reduce transparency: every glass surface turns solid */
+@media (prefers-reduced-transparency: reduce) {
+  .app-shell,
+  .app-shell * {
+    --lg-fill: var(--menu-fill) !important;
+    --lg-sheen: none !important;
+  }
+}
+.watch-heading {
+  margin: 36px 0 14px;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }

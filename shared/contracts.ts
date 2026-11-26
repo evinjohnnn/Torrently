@@ -45,6 +45,8 @@ export interface DiscoverItem {
   id: number;
   title: string;
   year?: string;
+  /** YYYY-MM-DD; later than today means the movie is not out yet */
+  released?: string;
   rating: number;
   overview: string;
   /** image file names for GET /api/image/:size/:file */
@@ -69,4 +71,19 @@ export interface MovieStream {
   tags: string[];
   seeds?: number;
   bytes?: number;
+}
+/** GET /api/admin/sources — where stream results come from, in order. */
+export interface StreamSource {
+  id: string;
+  kind: "addon" | "torznab";
+  url: string;
+  name: string;
+  /** the API key itself never leaves the server */
+  hasKey: boolean;
+  enabled: boolean;
+}
+export interface StreamSources {
+  sources: StreamSource[];
+  /** STREAM_ADDONS from the server's environment, shown read-only */
+  fixed: string[];
 }

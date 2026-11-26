@@ -23,16 +23,26 @@ import { boundedJson } from "./http.js";
 import { Media } from "./media.js";
 import {
   discover,
+  related,
+  search,
   lists,
   movieDetail,
   streams,
+  probeSource,
   tmdbImage,
   IMAGE_FILE,
   IMAGE_SIZES,
   type ListName,
+  type StreamSourceRow,
 } from "./posters.js";
 import { magnet, attachment, torrentUpload } from "./validation.js";
-import type { Torrent, LibraryItem, User } from "../shared/contracts.js";
+import type {
+  Torrent,
+  LibraryItem,
+  User,
+  StreamSource,
+  StreamSources,
+} from "../shared/contracts.js";
 const hash = z.string().regex(/^[a-f\d]{40}$/i);
 const progress = z
   .object({
@@ -197,8 +207,24 @@ export function createApp(config: Config, db: DB) {
       },
     },
   });
+  // posters come by the screenful on the browse page, so they have their
+  // own, roomier budget instead of the general one
+  const imageLimit = rateLimit({
+    windowMs: 60000,
+    limit: 600,
+    keyGenerator: (req) => (req as unknown as AuthRequest).user.id,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    message: {
+      error: {
+        code: "RATE_LIMIT",
+        message: "Too many requests. Retry in a minute.",
+      },
+    },
+  });
   app.use("/api", (req, res, next) => {
     if (req.path.startsWith("/media/")) return next();
+    if (req.path.startsWith("/image/")) return imageLimit(req, res, next);
     userLimit(req, res, next);
   });
   app.get("/api/session", (req, res) => {
@@ -789,14 +815,29 @@ export function createApp(config: Config, db: DB) {
   app.get("/api/activity", (req, res) => {
     ok(res, media.activeFor((req as unknown as AuthRequest).user.id));
   });
-  // TMDB is proxied so the key stays here and the browser only talks to us
+  // TMDB is proxied so the key stays here and the browser only talks to us.
+  // Lists come a TMDB page (20) at a time; ?page=2 and up are "show more"
+  const page = (req: express.Request) =>
+    z.coerce.number().int().min(1).max(25).default(1).parse(req.query.page);
   app.get("/api/discover/:list", async (req, res) => {
     if (!config.TMDB_API_KEY)
       throw new AppError(404, "NO_TMDB", "Recommendations are not configured.");
     const list = z
       .enum(Object.keys(lists) as [ListName, ...ListName[]])
       .parse(req.params.list);
-    ok(res, await discover(config.TMDB_API_KEY, list));
+    ok(res, await discover(config.TMDB_API_KEY, list, page(req)));
+  });
+  app.get("/api/search", async (req, res) => {
+    if (!config.TMDB_API_KEY)
+      throw new AppError(404, "NO_TMDB", "Recommendations are not configured.");
+    const query = z.string().trim().min(1).max(100).parse(req.query.q);
+    ok(res, await search(config.TMDB_API_KEY, query, page(req)));
+  });
+  app.get("/api/movie/:id/related", async (req, res) => {
+    if (!config.TMDB_API_KEY)
+      throw new AppError(404, "NO_TMDB", "Recommendations are not configured.");
+    const id = z.coerce.number().int().positive().parse(req.params.id);
+    ok(res, await related(config.TMDB_API_KEY, id));
   });
   app.get("/api/movie/:id", async (req, res) => {
     if (!config.TMDB_API_KEY)
@@ -805,13 +846,101 @@ export function createApp(config: Config, db: DB) {
     ok(res, await movieDetail(config.TMDB_API_KEY, id));
   });
   app.get("/api/streams/:imdbId", async (req, res) => {
-    if (!config.STREAM_ADDONS.length)
-      throw new AppError(404, "NO_ADDONS", "No stream addons are configured.");
     const imdbId = z
       .string()
       .regex(/^tt\d{7,9}$/)
       .parse(req.params.imdbId);
-    ok(res, await streams(config.STREAM_ADDONS, imdbId));
+    const saved = await db.query<StreamSourceRow>(
+      'SELECT kind,url,name,api_key AS "apiKey" FROM stream_sources WHERE enabled ORDER BY position,created_at',
+    );
+    const sources = [
+      ...saved.rows,
+      ...config.STREAM_ADDONS.filter(
+        (url) => !saved.rows.some((row) => row.url === url),
+      ).map((url) => ({ kind: "addon" as const, url, name: "", apiKey: "" })),
+    ];
+    if (!sources.length)
+      throw new AppError(404, "NO_ADDONS", "No stream sources are set up.");
+    ok(res, await streams(sources, imdbId));
+  });
+  // stream sources are server-wide and admin-only: the admin is the operator,
+  // so an address here is no different from one in STREAM_ADDONS, and LAN
+  // indexers like Jackett on 192.168.x.x keep working
+  const sourceList = async (): Promise<StreamSources> => ({
+    sources: (
+      await db.query<StreamSource>(
+        'SELECT id,kind,url,name,api_key<>\'\' AS "hasKey",enabled FROM stream_sources ORDER BY position,created_at',
+      )
+    ).rows,
+    fixed: config.STREAM_ADDONS,
+  });
+  const sourceRow = async (id: string) => {
+    const result = await db.query<StreamSourceRow & { id: string }>(
+      'SELECT id,kind,url,name,api_key AS "apiKey" FROM stream_sources WHERE id=$1',
+      [id],
+    );
+    if (!result.rows.length)
+      throw new AppError(404, "NOT_FOUND", "Stream source not found.");
+    return result.rows[0];
+  };
+  app.get("/api/admin/sources", admin, async (_req, res) =>
+    ok(res, await sourceList()),
+  );
+  app.post("/api/admin/sources", admin, async (req, res) => {
+    const body = z
+      .object({
+        kind: z.enum(["addon", "torznab"]),
+        // Stremio's install links use stremio:// for the same https address
+        url: z
+          .string()
+          .trim()
+          .max(2000)
+          .transform((url) => url.replace(/^stremio:\/\//i, "https://"))
+          .pipe(z.url({ protocol: /^https?$/ })),
+        apiKey: z.string().trim().max(200).default(""),
+      })
+      .parse(req.body);
+    const name = await probeSource({ ...body, name: "" });
+    await db.query(
+      "INSERT INTO stream_sources(id,kind,url,name,api_key,position) SELECT $1,$2,$3,$4,$5,COALESCE(MAX(position)+1,0) FROM stream_sources",
+      [randomUUID(), body.kind, body.url, name, body.apiKey],
+    );
+    ok(res, await sourceList());
+  });
+  app.patch("/api/admin/sources/:id", admin, async (req, res) => {
+    const body = z.object({ enabled: z.boolean() }).parse(req.body);
+    await sourceRow(req.params.id as string);
+    await db.query("UPDATE stream_sources SET enabled=$1 WHERE id=$2", [
+      body.enabled,
+      req.params.id,
+    ]);
+    ok(res, await sourceList());
+  });
+  // re-reads the addon's manifest or the indexer's caps for a fresh name
+  app.post("/api/admin/sources/:id/refresh", admin, async (req, res) => {
+    const source = await sourceRow(req.params.id as string);
+    const name = await probeSource(source);
+    await db.query("UPDATE stream_sources SET name=$1 WHERE id=$2", [
+      name,
+      source.id,
+    ]);
+    ok(res, await sourceList());
+  });
+  app.put("/api/admin/sources/order", admin, async (req, res) => {
+    const { ids } = z
+      .object({ ids: z.array(z.string().max(64)).max(200) })
+      .parse(req.body);
+    for (const [position, id] of ids.entries())
+      await db.query("UPDATE stream_sources SET position=$1 WHERE id=$2", [
+        position,
+        id,
+      ]);
+    ok(res, await sourceList());
+  });
+  app.delete("/api/admin/sources/:id", admin, async (req, res) => {
+    await sourceRow(req.params.id as string);
+    await db.query("DELETE FROM stream_sources WHERE id=$1", [req.params.id]);
+    ok(res, await sourceList());
   });
   app.get("/api/image/:size/:file", async (req, res) => {
     const size = z.enum(IMAGE_SIZES).parse(req.params.size);

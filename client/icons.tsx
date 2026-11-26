@@ -20,8 +20,8 @@ export type IconName =
   | "chevron"
   | "back"
   | "refresh"
-  | "moon"
-  | "sun";
+  | "bookmark"
+  | "info";
 const paths: Record<IconName, string> = {
   plus: "M12 5v14M5 12h14",
   library: "M5 4v16M10 4v16M15 5l4 14",
@@ -39,6 +39,7 @@ const paths: Record<IconName, string> = {
     "M9 17V5l10-2v12M9 8l10-2M9 17c0 3-6 4-6 1s6-4 6-1Zm10-2c0 3-6 4-6 1s6-4 6-1Z",
   folder: "M3 6h7l2 3h9v11H3Z",
   close: "m6 6 12 12M6 18 18 6",
+  info: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM12 16v-5M12 8h.01",
   search: "M10.5 3a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15M16 16l5 5",
   check: "m5 12 4 4L19 6",
   logout: "M9 3H4v18h5m5-15 6 6-6 6M8 12h12",
@@ -47,8 +48,8 @@ const paths: Record<IconName, string> = {
   chevron: "m9 6 6 6-6 6",
   back: "M20 12H4m6-6-6 6 6 6",
   refresh: "M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7",
-  moon: "M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z",
-  sun: "M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4",
+  // Instagram's save: a ribbon with a notch, filled once saved
+  bookmark: "M19 21l-7-5-7 5V4.5A1.5 1.5 0 0 1 6.5 3h11A1.5 1.5 0 0 1 19 4.5Z",
 };
 export function Icon({
   name,

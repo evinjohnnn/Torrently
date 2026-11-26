@@ -1,4 +1,4 @@
-import { Fragment, useId, useLayoutEffect, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 
 export interface LiquidGlassProps {
   /** width of the curved rim, in CSS pixels */
@@ -12,7 +12,7 @@ export interface LiquidGlassProps {
   className?: string;
 }
 
-interface Maps {
+export interface Maps {
   width: number;
   height: number;
   displacement: string;
@@ -28,7 +28,7 @@ function channelMatrix(channel: number) {
 
 // Chromium can run an SVG filter as a backdrop-filter, which lets the glass
 // bend the page beneath it; elsewhere the glass falls back to frosting.
-function supportsRefraction() {
+export function supportsRefraction() {
   try {
     return CSS.supports("backdrop-filter", "url(#a)");
   } catch {
@@ -42,7 +42,7 @@ function supportsRefraction() {
  * pixels, so content is pulled inward more strongly the nearer it is to the
  * edge. Red and green encode the sideways and vertical pull.
  */
-function buildMaps(
+export function buildMaps(
   width: number,
   height: number,
   radius: number,
@@ -117,6 +117,37 @@ function buildMaps(
 }
 
 /**
+ * The refraction filter: the backdrop, softened, pulled along the map, each
+ * colour channel a little differently, as light does in glass.
+ */
+export function filterMarkup(
+  id: string,
+  maps: Maps,
+  blur: number,
+  scale: number,
+  aberration: number,
+) {
+  const { width, height } = maps;
+  const channels = [0, 1, 2]
+    .map(
+      (channel) =>
+        `<feDisplacementMap in="soft" in2="map" scale="${scale * (1 - aberration * channel)}" xChannelSelector="R" yChannelSelector="G" result="shifted${channel}"/>` +
+        `<feColorMatrix in="shifted${channel}" type="matrix" values="${channelMatrix(channel)}" result="channel${channel}"/>`,
+    )
+    .join("");
+  return (
+    `<filter id="${id}" x="0" y="0" width="${width}" height="${height}" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">` +
+    `<feImage href="${maps.displacement}" x="0" y="0" width="${width}" height="${height}" preserveAspectRatio="none" result="map"/>` +
+    `<feGaussianBlur in="SourceGraphic" stdDeviation="${blur}" result="soft"/>` +
+    channels +
+    `<feBlend in="channel0" in2="channel1" mode="screen" result="rg"/>` +
+    `<feBlend in="rg" in2="channel2" mode="screen" result="rgb"/>` +
+    `<feColorMatrix in="rgb" type="saturate" values="1.4"/>` +
+    `</filter>`
+  );
+}
+
+/**
  * A layer of liquid glass that fills its positioned parent and takes its
  * border radius. It bends whatever passes beneath it, page content included.
  */
@@ -167,54 +198,14 @@ export function LiquidGlass({
       aria-hidden="true"
     >
       {live && (
-        <svg width="0" height="0" style={{ position: "absolute" }}>
-          <filter
-            id={id}
-            x="0"
-            y="0"
-            width={maps.width}
-            height={maps.height}
-            filterUnits="userSpaceOnUse"
-            colorInterpolationFilters="sRGB"
-          >
-            <feImage
-              href={maps.displacement}
-              x="0"
-              y="0"
-              width={maps.width}
-              height={maps.height}
-              preserveAspectRatio="none"
-              result="map"
-            />
-            <feGaussianBlur
-              in="SourceGraphic"
-              stdDeviation={blur}
-              result="soft"
-            />
-            {/* each channel bends a little differently, as light does in glass */}
-            {[0, 1, 2].map((channel) => (
-              <Fragment key={channel}>
-                <feDisplacementMap
-                  in="soft"
-                  in2="map"
-                  scale={scale * (1 - aberration * channel)}
-                  xChannelSelector="R"
-                  yChannelSelector="G"
-                  result={`shifted${channel}`}
-                />
-                <feColorMatrix
-                  in={`shifted${channel}`}
-                  type="matrix"
-                  values={channelMatrix(channel)}
-                  result={`channel${channel}`}
-                />
-              </Fragment>
-            ))}
-            <feBlend in="channel0" in2="channel1" mode="screen" result="rg" />
-            <feBlend in="rg" in2="channel2" mode="screen" result="rgb" />
-            <feColorMatrix in="rgb" type="saturate" values="1.4" />
-          </filter>
-        </svg>
+        <svg
+          width="0"
+          height="0"
+          style={{ position: "absolute" }}
+          dangerouslySetInnerHTML={{
+            __html: filterMarkup(id, maps, blur, scale, aberration),
+          }}
+        />
       )}
     </div>
   );

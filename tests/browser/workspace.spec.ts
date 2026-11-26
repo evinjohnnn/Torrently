@@ -7,7 +7,7 @@ async function login(page: import("@playwright/test").Page) {
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(
-    page.getByRole("heading", { name: "Make yourself at home." }),
+    page.getByRole("heading", { name: /Stream & download/ }),
   ).toBeVisible();
 }
 test("real login, validation, library navigation and logout", async ({
@@ -15,17 +15,13 @@ test("real login, validation, library navigation and logout", async ({
 }) => {
   await login(page);
   await page.getByLabel("Magnet link").fill("invalid");
-  await page
-    .getByRole("button", { name: "Open torrent", exact: true })
-    .last()
-    .click();
+  await page.getByRole("button", { name: "Open", exact: true }).click();
   await expect(
-    page.getByText("Paste a magnet link beginning with magnet:?."),
+    page.getByText("Paste a magnet link (magnet:?…) or a 40-character infohash."),
   ).toBeVisible();
+  // the library is a catalogue now: a search over TMDB, not a saved list
   await page.getByRole("button", { name: "Library", exact: true }).click();
-  await expect(
-    page.getByRole("heading", { name: "Library", exact: true }),
-  ).toBeVisible();
+  await expect(page.getByLabel("Search movies")).toBeVisible();
   await page.reload();
   await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
   await page.getByRole("button", { name: "Sign out" }).click();
@@ -44,10 +40,7 @@ test("real backend reports unconfigured engine as an error, never fabricated fil
   await page
     .getByLabel("Magnet link")
     .fill("magnet:?xt=urn:btih:08ada5a7a6183aae1e09d831df6748d566095a10");
-  await page
-    .getByRole("button", { name: "Open torrent", exact: true })
-    .last()
-    .click();
+  await page.getByRole("button", { name: "Open", exact: true }).click();
   await expect(
     page.getByText(/The torrent engine is not configured/),
   ).toBeVisible();

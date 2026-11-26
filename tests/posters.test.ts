@@ -4,6 +4,7 @@ import {
   streamNumbers,
   streamTags,
   torrentStreams,
+  torznabStreams,
 } from "../server/posters.js";
 import { configuration } from "../server/config.js";
 
@@ -72,6 +73,20 @@ test("stream tags come from the addon's release text", () => {
     streamTags("Torrentio\n1080p", "Movie (1080p DS4K HDRip x265) DVDRip"),
     ["addon:Torrentio", "quality:1080p", "video:HEVC", "source:DVDRip"],
   );
+  // channels from the release name, not from the size on the stats line
+  assert.deepEqual(
+    streamTags("Torrentio\n1080p", "Movie 1080p WEB-DL DDP5 1 H 264\n💾 5.1 GB"),
+    [
+      "addon:Torrentio",
+      "quality:1080p",
+      "video:H.264",
+      "audio:5.1",
+      "source:WEB-DL",
+    ],
+  );
+  assert.deepEqual(streamTags("", "Movie 720p\n👤 4 💾 7.1 GB"), [
+    "quality:720p",
+  ]);
 });
 
 test("seeds and size come from the addon's stats line", () => {
@@ -87,4 +102,33 @@ test("seeds and size come from the addon's stats line", () => {
     seeds: undefined,
     bytes: undefined,
   });
+});
+
+test("torznab items need an infohash or a magnet and keep seeds and size", () => {
+  const hash = "b".repeat(40);
+  const xml = `<rss><channel>
+    <item><title>Movie.2026.2160p.WEB-DL &amp; more</title><size>2000000000</size>
+      <torznab:attr name="seeders" value="42"/><torznab:attr name="infohash" value="${hash.toUpperCase()}"/></item>
+    <item><title><![CDATA[Movie 2026 720p]]></title>
+      <torznab:attr value="magnet:?xt=urn:btih:${"c".repeat(40)}&amp;dn=x" name="magneturl"/></item>
+    <item><title>Only a torrent file</title><enclosure url="https://indexer.test/dl/1.torrent"/></item>
+  </channel></rss>`;
+  assert.deepEqual(torznabStreams(xml, "Jackett"), [
+    {
+      infoHash: hash,
+      name: "Jackett",
+      title: "Movie.2026.2160p.WEB-DL & more",
+      tags: ["addon:Jackett", "quality:4K", "source:WEB-DL"],
+      seeds: 42,
+      bytes: 2000000000,
+    },
+    {
+      infoHash: "c".repeat(40),
+      name: "Jackett",
+      title: "Movie 2026 720p",
+      tags: ["addon:Jackett", "quality:720p"],
+      seeds: undefined,
+      bytes: undefined,
+    },
+  ]);
 });

@@ -38,22 +38,40 @@ export async function migrate(db: DB) {
   await db.query(
     "CREATE TABLE IF NOT EXISTS schema_migrations (version integer PRIMARY KEY, applied_at timestamptz DEFAULT now())",
   );
-  const applied = await db.query(
-    "SELECT version FROM schema_migrations WHERE version=1",
+  const applied = new Set(
+    (
+      await db.query<{ version: number }>(
+        "SELECT version FROM schema_migrations",
+      )
+    ).rows.map((row) => row.version),
   );
-  if (applied.rows.length) return;
-  // Each statement is idempotent so an interrupted initial migration is safe to retry.
-  const statements = [
-    `CREATE TABLE IF NOT EXISTS users (id text PRIMARY KEY,email text UNIQUE NOT NULL,password_hash text NOT NULL,admin boolean NOT NULL DEFAULT false,created_at timestamptz DEFAULT now())`,
-    `CREATE TABLE IF NOT EXISTS sessions (id text PRIMARY KEY,user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,csrf text NOT NULL,expires_at timestamptz NOT NULL)`,
-    `CREATE TABLE IF NOT EXISTS resources (id text PRIMARY KEY,name text NOT NULL,metadata jsonb NOT NULL,updated_at timestamptz DEFAULT now())`,
-    `CREATE TABLE IF NOT EXISTS resource_access (user_id text REFERENCES users(id) ON DELETE CASCADE,resource_id text REFERENCES resources(id) ON DELETE CASCADE,opened_at timestamptz DEFAULT now(),PRIMARY KEY(user_id,resource_id))`,
-    `CREATE TABLE IF NOT EXISTS library (id text PRIMARY KEY,user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,resource_id text NOT NULL REFERENCES resources(id) ON DELETE CASCADE,name text NOT NULL,favorite boolean NOT NULL DEFAULT false,progress jsonb,updated_at timestamptz DEFAULT now(),UNIQUE(user_id,resource_id))`,
-    `CREATE TABLE IF NOT EXISTS media_tickets (id text PRIMARY KEY,user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,resource_id text NOT NULL REFERENCES resources(id) ON DELETE CASCADE,url text NOT NULL,type text NOT NULL,expires_at timestamptz NOT NULL)`,
-    `CREATE TABLE IF NOT EXISTS abuse_reports (id text PRIMARY KEY,user_id text NOT NULL REFERENCES users(id),resource_id text,reason text NOT NULL,created_at timestamptz DEFAULT now())`,
-    `CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions(expires_at)`,
-    `CREATE INDEX IF NOT EXISTS tickets_expiry ON media_tickets(expires_at)`,
-    `INSERT INTO schema_migrations(version) VALUES (1) ON CONFLICT DO NOTHING`,
-  ];
-  for (const statement of statements) await db.query(statement);
+  // Each statement is idempotent so an interrupted migration is safe to retry.
+  for (const [version, statements] of migrations)
+    if (!applied.has(version))
+      for (const statement of statements) await db.query(statement);
 }
+const migrations: [number, string[]][] = [
+  [
+    1,
+    [
+      `CREATE TABLE IF NOT EXISTS users (id text PRIMARY KEY,email text UNIQUE NOT NULL,password_hash text NOT NULL,admin boolean NOT NULL DEFAULT false,created_at timestamptz DEFAULT now())`,
+      `CREATE TABLE IF NOT EXISTS sessions (id text PRIMARY KEY,user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,csrf text NOT NULL,expires_at timestamptz NOT NULL)`,
+      `CREATE TABLE IF NOT EXISTS resources (id text PRIMARY KEY,name text NOT NULL,metadata jsonb NOT NULL,updated_at timestamptz DEFAULT now())`,
+      `CREATE TABLE IF NOT EXISTS resource_access (user_id text REFERENCES users(id) ON DELETE CASCADE,resource_id text REFERENCES resources(id) ON DELETE CASCADE,opened_at timestamptz DEFAULT now(),PRIMARY KEY(user_id,resource_id))`,
+      `CREATE TABLE IF NOT EXISTS library (id text PRIMARY KEY,user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,resource_id text NOT NULL REFERENCES resources(id) ON DELETE CASCADE,name text NOT NULL,favorite boolean NOT NULL DEFAULT false,progress jsonb,updated_at timestamptz DEFAULT now(),UNIQUE(user_id,resource_id))`,
+      `CREATE TABLE IF NOT EXISTS media_tickets (id text PRIMARY KEY,user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,resource_id text NOT NULL REFERENCES resources(id) ON DELETE CASCADE,url text NOT NULL,type text NOT NULL,expires_at timestamptz NOT NULL)`,
+      `CREATE TABLE IF NOT EXISTS abuse_reports (id text PRIMARY KEY,user_id text NOT NULL REFERENCES users(id),resource_id text,reason text NOT NULL,created_at timestamptz DEFAULT now())`,
+      `CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions(expires_at)`,
+      `CREATE INDEX IF NOT EXISTS tickets_expiry ON media_tickets(expires_at)`,
+      `INSERT INTO schema_migrations(version) VALUES (1) ON CONFLICT DO NOTHING`,
+    ],
+  ],
+  [
+    2,
+    [
+      // Stremio addons and Torznab feeds the admin manages from Settings
+      `CREATE TABLE IF NOT EXISTS stream_sources (id text PRIMARY KEY,kind text NOT NULL CHECK (kind IN ('addon','torznab')),url text NOT NULL,name text NOT NULL,api_key text NOT NULL DEFAULT '',enabled boolean NOT NULL DEFAULT true,position integer NOT NULL DEFAULT 0,created_at timestamptz DEFAULT now())`,
+      `INSERT INTO schema_migrations(version) VALUES (2) ON CONFLICT DO NOTHING`,
+    ],
+  ],
+];

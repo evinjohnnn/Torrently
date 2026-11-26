@@ -1,5 +1,7 @@
 import { AppError } from "./errors.js";
-import { boundedJson } from "./http.js";
+import { boundedJson, boundedText } from "./http.js";
+import { LANGUAGES } from "../shared/languages.js";
+import { magnet } from "./validation.js";
 import type {
   DiscoverItem,
   MovieDetail,
@@ -9,12 +11,33 @@ import type {
 const IMAGE_BYTES = 4_000_000;
 const LIST_TTL = 60 * 60 * 1000;
 export const IMAGE_FILE = /^[\w-]+\.(jpg|png)$/;
-export const IMAGE_SIZES = ["w342", "w1280"] as const;
+export const IMAGE_SIZES = ["w342", "w780", "w1280"] as const;
+const genre = (id: number) => ({
+  path: "/discover/movie",
+  params: { with_genres: id, sort_by: "popularity.desc", "vote_count.gte": 100 },
+});
 export const lists = {
-  trending: "/trending/movie/week",
-  top_rated: "/movie/top_rated",
-  now_playing: "/movie/now_playing",
-} as const;
+  trending: { path: "/trending/movie/week" },
+  popular: { path: "/movie/popular" },
+  top_rated: { path: "/movie/top_rated" },
+  now_playing: { path: "/movie/now_playing" },
+  upcoming: { path: "/movie/upcoming" },
+  // TMDB's movie genre ids, from /genre/movie/list
+  action: genre(28),
+  comedy: genre(35),
+  science_fiction: genre(878),
+  horror: genre(27),
+  animation: genre(16),
+  drama: genre(18),
+  thriller: genre(53),
+  adventure: genre(12),
+  fantasy: genre(14),
+  crime: genre(80),
+  mystery: genre(9648),
+  romance: genre(10749),
+  family: genre(10751),
+  documentary: genre(99),
+} satisfies Record<string, { path: string; params?: object }>;
 export type ListName = keyof typeof lists;
 
 interface Movie {
@@ -27,8 +50,8 @@ interface Movie {
   backdrop_path?: string | null;
 }
 
-// ponytail: in-memory, per-process cache of each list for an hour
-const cache = new Map<ListName, { at: number; items: DiscoverItem[] }>();
+// ponytail: in-memory, per-process cache of each list page for an hour
+const cache = new Map<string, { at: number; items: DiscoverItem[] }>();
 
 async function tmdb<T>(key: string, path: string, params = {}) {
   const url = new URL(`https://api.themoviedb.org/3${path}`);
@@ -50,29 +73,64 @@ async function tmdb<T>(key: string, path: string, params = {}) {
   return boundedJson<T>(response);
 }
 
-export async function discover(key: string, list: ListName) {
-  const hit = cache.get(list);
+// TMDB's list entries as cards; ones without a title or poster are dropped
+const toItems = (results: Movie[]) =>
+  results.flatMap((movie): DiscoverItem[] => {
+    const poster = movie.poster_path?.slice(1) ?? "";
+    const backdrop = movie.backdrop_path?.slice(1) ?? "";
+    if (!movie.title || !IMAGE_FILE.test(poster)) return [];
+    return [
+      {
+        id: movie.id,
+        title: movie.title,
+        year: movie.release_date?.slice(0, 4) || undefined,
+        released: movie.release_date || undefined,
+        rating: Math.round((movie.vote_average ?? 0) * 10) / 10,
+        overview: movie.overview ?? "",
+        poster,
+        backdrop: IMAGE_FILE.test(backdrop) ? backdrop : undefined,
+      },
+    ];
+  });
+
+export async function discover(key: string, list: ListName, page = 1) {
+  const slot = `${list}:${page}`;
+  const hit = cache.get(slot);
   if (hit && Date.now() - hit.at < LIST_TTL) return hit.items;
-  const { results = [] } = await tmdb<{ results?: Movie[] }>(key, lists[list]);
-  const items = results
-    .flatMap((movie): DiscoverItem[] => {
-      const poster = movie.poster_path?.slice(1) ?? "";
-      const backdrop = movie.backdrop_path?.slice(1) ?? "";
-      if (!movie.title || !IMAGE_FILE.test(poster)) return [];
-      return [
-        {
-          id: movie.id,
-          title: movie.title,
-          year: movie.release_date?.slice(0, 4) || undefined,
-          rating: Math.round((movie.vote_average ?? 0) * 10) / 10,
-          overview: movie.overview ?? "",
-          poster,
-          backdrop: IMAGE_FILE.test(backdrop) ? backdrop : undefined,
-        },
-      ];
-    })
-    .slice(0, 16);
-  cache.set(list, { at: Date.now(), items });
+  const { path, params } = lists[list] as { path: string; params?: object };
+  const { results = [] } = await tmdb<{ results?: Movie[] }>(key, path, {
+    ...params,
+    page,
+  });
+  const items = toItems(results).slice(0, 20);
+  cache.set(slot, { at: Date.now(), items });
+  return items;
+}
+
+export async function search(key: string, query: string, page = 1) {
+  const { results = [] } = await tmdb<{ results?: Movie[] }>(
+    key,
+    "/search/movie",
+    { query, include_adult: false, page },
+  );
+  return toItems(results);
+}
+
+/** TMDB's picks for people who liked this one; its "similar" list when it has none. */
+export async function related(key: string, id: number) {
+  const slot = `related:${id}`;
+  const hit = cache.get(slot);
+  if (hit && Date.now() - hit.at < LIST_TTL) return hit.items;
+  // both at once: waiting on recommendations before asking for similar
+  // doubled the wait for films with no recommendations
+  const [picks, alike] = await Promise.all(
+    ["recommendations", "similar"].map((list) =>
+      tmdb<{ results?: Movie[] }>(key, `/movie/${id}/${list}`),
+    ),
+  );
+  const results = picks.results?.length ? picks.results : (alike.results ?? []);
+  const items = toItems(results).slice(0, 20);
+  cache.set(slot, { at: Date.now(), items });
   return items;
 }
 
@@ -142,55 +200,15 @@ const FEATURES: [string, RegExp][] = [
   ["video:DV", /\b(dv|dovi|dolby[ .]?vision)\b/i],
   ["video:HDR", /\bhdr(10\+?)?\b/i],
   ["video:HEVC", /\b(hevc|x265|h\.?265)\b/i],
+  ["video:H.264", /\b(x264|h[ .]?264|avc)\b/i],
+  // channels: "DDP5.1", "5 1", never a "💾 5.1 GB" size
+  ["audio:Atmos", /\batmos\b/i],
+  ["audio:7.1", /(?<![\d.])7[ .]1(?![\d.]|\s*[KMGT]B)/i],
+  ["audio:5.1", /(?<![\d.])5[ .]1(?![\d.]|\s*[KMGT]B)/i],
   ["source:WEB-DL", /\bweb-?(dl|rip)\b/i],
   ["source:BluRay", /\b(blu-?ray|bd-?(rip|remux)|br-?rip)\b/i],
   ["source:DVDRip", /\bdvd/i],
 ];
-// addons mark audio languages with country flags
-const LANGUAGES: Record<string, string> = {
-  gb: "English",
-  us: "English",
-  jp: "Japanese",
-  ru: "Russian",
-  it: "Italian",
-  br: "Portuguese",
-  pt: "Portuguese",
-  es: "Spanish",
-  mx: "Latino",
-  kr: "Korean",
-  cn: "Chinese",
-  tw: "Chinese",
-  fr: "French",
-  de: "German",
-  nl: "Dutch",
-  pl: "Polish",
-  cz: "Czech",
-  hu: "Hungarian",
-  bg: "Bulgarian",
-  hr: "Croatian",
-  ua: "Ukrainian",
-  dk: "Danish",
-  se: "Swedish",
-  no: "Norwegian",
-  fi: "Finnish",
-  tr: "Turkish",
-  sa: "Arabic",
-  il: "Hebrew",
-  id: "Indonesian",
-  my: "Malay",
-  th: "Thai",
-  in: "Hindi",
-  vn: "Vietnamese",
-  gr: "Greek",
-  ro: "Romanian",
-  rs: "Serbian",
-  sk: "Slovak",
-  ir: "Persian",
-  lt: "Lithuanian",
-  lv: "Latvian",
-  ee: "Estonian",
-  si: "Slovenian",
-};
 /** "group:label" tags the stream filters are built from */
 export function streamTags(name: string, title: string) {
   const text = `${name}\n${title}`;
@@ -245,16 +263,167 @@ export function torrentStreams(body: unknown): MovieStream[] {
   });
 }
 
-// addons are operator-configured (STREAM_ADDONS); the browser never picks
-// where the server fetches
-export async function streams(addons: string[], imdbId: string) {
+const XML_ENTITIES: Record<string, string> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+};
+const xmlText = (value: string) =>
+  value
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+    .replace(/&(#x?[\da-f]+|\w+);/gi, (whole, code: string) =>
+      code[0] === "#"
+        ? String.fromCodePoint(
+            code[1].toLowerCase() === "x"
+              ? parseInt(code.slice(2), 16)
+              : Number(code.slice(1)),
+          )
+        : (XML_ENTITIES[code] ?? whole),
+    )
+    .trim();
+const btih = (magnetUrl: string) => {
+  // hex first: 40 hex digits would otherwise pass as 32 base32 ones
+  const match = /xt=urn:btih:([a-f\d]{40}|[a-z2-7]{32})(?![a-z\d])/i.exec(
+    magnetUrl,
+  );
+  if (!match) return undefined;
+  try {
+    return new URL(magnet(`magnet:?xt=urn:btih:${match[1]}`)).searchParams
+      .get("xt")!
+      .slice(9);
+  } catch {
+    return undefined;
+  }
+};
+/** Torznab (Jackett, Prowlarr) search results, kept to ones with an infohash. */
+export function torznabStreams(xml: string, indexer: string): MovieStream[] {
+  return [...xml.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/g)].flatMap(
+    ([, item]): MovieStream[] => {
+      const attrs: Record<string, string> = {};
+      for (const [tag] of item.matchAll(/<torznab:attr\b[^>]*>/g)) {
+        const name = /\bname="([^"]*)"/.exec(tag)?.[1];
+        const value = /\bvalue="([^"]*)"/.exec(tag)?.[1];
+        if (name && value !== undefined) attrs[name] = xmlText(value);
+      }
+      const link = xmlText(/<link>([\s\S]*?)<\/link>/.exec(item)?.[1] ?? "");
+      const enclosure = xmlText(
+        /<enclosure\b[^>]*\burl="([^"]*)"/.exec(item)?.[1] ?? "",
+      );
+      // ponytail: results that only offer a .torrent download (no infohash or
+      // magnet) are skipped; fetching the .torrent would recover them
+      const hash = /^[a-f\d]{40}$/i.test(attrs.infohash ?? "")
+        ? attrs.infohash.toLowerCase()
+        : btih(attrs.magneturl ?? "") ?? btih(link) ?? btih(enclosure);
+      if (!hash) return [];
+      const title = xmlText(
+        /<title>([\s\S]*?)<\/title>/.exec(item)?.[1] ?? "",
+      ).slice(0, 500);
+      const size = Number(
+        /<size>(\d+)<\/size>/.exec(item)?.[1] ?? attrs.size ?? NaN,
+      );
+      const seeds = Number(attrs.seeders ?? NaN);
+      return [
+        {
+          infoHash: hash,
+          name: indexer,
+          title,
+          tags: streamTags(indexer, title),
+          seeds: Number.isFinite(seeds) ? seeds : undefined,
+          bytes: Number.isFinite(size) && size > 0 ? size : undefined,
+        },
+      ];
+    },
+  );
+}
+const torznabUrl = (source: StreamSourceRow, params: Record<string, string>) => {
+  const url = new URL(source.url);
+  for (const [key, value] of Object.entries(params))
+    url.searchParams.set(key, value);
+  if (source.apiKey) url.searchParams.set("apikey", source.apiKey);
+  return url;
+};
+const addonBase = (url: string) => url.replace(/\/(manifest\.json)?$/, "");
+export interface StreamSourceRow {
+  kind: "addon" | "torznab";
+  url: string;
+  name: string;
+  apiKey: string;
+}
+/** Checks a new source answers like one and returns the name it goes by. */
+export async function probeSource(source: StreamSourceRow) {
+  const unreachable = (detail: string) =>
+    new AppError(422, "SOURCE_UNREACHABLE", detail);
+  if (source.kind === "addon") {
+    const response = await fetch(`${addonBase(source.url)}/manifest.json`, {
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(10000),
+    }).catch(() => null);
+    if (!response?.ok)
+      throw unreachable("That address didn't return an addon manifest.");
+    const manifest = await boundedJson<{
+      name?: unknown;
+      types?: unknown;
+      resources?: unknown;
+    }>(response).catch(() => null);
+    const resources = Array.isArray(manifest?.resources)
+      ? manifest.resources
+      : [];
+    const stream = resources.find(
+      (r) => (typeof r === "string" ? r : r?.name) === "stream",
+    );
+    const types = [
+      ...(Array.isArray(manifest?.types) ? manifest.types : []),
+      ...(Array.isArray(stream?.types) ? stream.types : []),
+    ];
+    if (!stream || !types.includes("movie"))
+      throw unreachable("That addon doesn't provide movie streams.");
+    return typeof manifest?.name === "string" && manifest.name.trim()
+      ? manifest.name.trim().slice(0, 80)
+      : new URL(source.url).hostname;
+  }
+  const response = await fetch(torznabUrl(source, { t: "caps" }), {
+    signal: AbortSignal.timeout(10000),
+  }).catch(() => null);
+  const caps = response?.ok
+    ? await boundedText(response, 500_000).catch(() => "")
+    : "";
+  if (/<error\b/.test(caps))
+    throw unreachable(
+      xmlText(/\bdescription="([^"]*)"/.exec(caps)?.[1] ?? "") ||
+        "The indexer refused the request. Check the API key.",
+    );
+  if (!/<caps\b/.test(caps))
+    throw unreachable("That address didn't answer like a Torznab feed.");
+  const title = /<server\b[^>]*\btitle="([^"]*)"/.exec(caps)?.[1];
+  return (title && xmlText(title).slice(0, 80)) || new URL(source.url).hostname;
+}
+
+// sources come from the admin's settings and STREAM_ADDONS; the browser
+// never picks where the server fetches
+export async function streams(sources: StreamSourceRow[], imdbId: string) {
   const lists = await Promise.all(
-    addons.map(async (addon) => {
-      const base = addon.replace(/\/(manifest\.json)?$/, "");
-      const response = await fetch(`${base}/stream/movie/${imdbId}.json`, {
-        headers: { Accept: "application/json" },
-        signal: AbortSignal.timeout(10000),
-      }).catch(() => null);
+    sources.map(async (source) => {
+      if (source.kind === "torznab") {
+        // the Torznab spec gives the IMDb id without its "tt"
+        const response = await fetch(
+          torznabUrl(source, { t: "movie", imdbid: imdbId.slice(2) }),
+          { signal: AbortSignal.timeout(15000) },
+        ).catch(() => null);
+        if (!response?.ok) return [];
+        return torznabStreams(
+          await boundedText(response, 4_000_000).catch(() => ""),
+          source.name,
+        );
+      }
+      const response = await fetch(
+        `${addonBase(source.url)}/stream/movie/${imdbId}.json`,
+        {
+          headers: { Accept: "application/json" },
+          signal: AbortSignal.timeout(10000),
+        },
+      ).catch(() => null);
       if (!response?.ok) return [];
       return torrentStreams(
         await boundedJson<unknown>(response, 2_000_000).catch(() => null),
