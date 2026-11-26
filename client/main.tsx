@@ -11,6 +11,7 @@ import {
   type CSSProperties,
   type FormEvent,
   type KeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
 import { createPortal, flushSync } from "react-dom";
@@ -59,6 +60,111 @@ const settingsSection: (typeof sections)[number] = {
   id: "settings",
   label: "Settings",
   icon: "settings",
+};
+// the desktop rail magnifies like the macOS dock. Each tile's size is a
+// raised cosine of the pointer's distance from where the tile sits at rest,
+// so a pointer in a gap grows both sides alike. Tiles grow in real width and
+// height and push each other along; each group of tiles then slides so the
+// spot under the pointer (a tile, or a gap) stays under it.
+const DOCK_BASE = 44;
+const DOCK_MAX = 56;
+const DOCK_RANGE = 140;
+const dockSize = (distance: number) =>
+  distance < DOCK_RANGE
+    ? DOCK_BASE +
+      ((DOCK_MAX - DOCK_BASE) * (Math.cos((Math.PI * distance) / DOCK_RANGE) + 1)) /
+        2
+    : DOCK_BASE;
+let dockNav: HTMLElement | null = null;
+let dockY: number | null = null; // the pointer's clientY, null once it leaves
+let dockFrame = 0;
+function dockLayout() {
+  dockFrame = 0;
+  const nav = dockNav;
+  if (!nav) return;
+  const items = [...nav.querySelectorAll<HTMLElement>(".nav-item")];
+  // settings starts the rail's second group, pinned to its foot
+  const split = items.findIndex((el) => el.classList.contains("nav-settings"));
+  const groups = split > 0 ? [items.slice(0, split), items.slice(split)] : [items];
+
+  // every read first: the gap, the pointer, and each group's anchor (the top
+  // group's top edge, the foot group's bottom edge), which no tile's growth
+  // moves; offsetTop ignores the slide's transform
+  const gap = parseFloat(getComputedStyle(nav).rowGap) || 0;
+  const y = dockY === null ? null : dockY - nav.getBoundingClientRect().top;
+  const anchors = groups.map((group, k) => {
+    const edge = k === 0 ? group[0] : group[group.length - 1];
+    return k === 0 ? edge.offsetTop : edge.offsetTop + edge.offsetHeight;
+  });
+
+  const writes: Array<[HTMLElement, number, number]> = [];
+  groups.forEach((group, k) => {
+    const n = group.length;
+    const pitch = DOCK_BASE + gap;
+    const restTop = (i: number) =>
+      k === 0 ? anchors[k] + i * pitch : anchors[k] - (n - i) * pitch + gap;
+    const sizes = group.map((_, i) =>
+      y === null ? DOCK_BASE : dockSize(Math.abs(y - restTop(i) - DOCK_BASE / 2)),
+    );
+    // where each grown tile's top lands before the slide
+    const tops: number[] = [];
+    let edge = anchors[k];
+    if (k === 0)
+      for (const size of sizes) {
+        tops.push(edge);
+        edge += size + gap;
+      }
+    else
+      for (let i = n - 1; i >= 0; i--) {
+        edge -= sizes[i];
+        tops[i] = edge;
+        edge -= gap;
+      }
+    // carry the pointer's spot from the rest column into the grown one
+    let shift = 0;
+    if (y !== null) {
+      let i = 0;
+      while (i < n - 1 && y >= restTop(i + 1)) i++;
+      const into = y - restTop(i);
+      const grown =
+        into < 0
+          ? tops[i] + into
+          : into <= DOCK_BASE
+            ? tops[i] + (into * sizes[i]) / DOCK_BASE
+            : tops[i] + sizes[i] + (into - DOCK_BASE);
+      shift = y - grown;
+    }
+    group.forEach((el, i) => writes.push([el, sizes[i], shift]));
+  });
+
+  // then every write
+  for (const [el, size, shift] of writes) {
+    if (dockY === null) {
+      el.style.removeProperty("--dock-size");
+      el.style.removeProperty("--dock-shift");
+    } else {
+      el.style.setProperty("--dock-size", `${size.toFixed(2)}px`);
+      el.style.setProperty("--dock-shift", `${shift.toFixed(2)}px`);
+    }
+  }
+}
+const dockSchedule = () => {
+  if (!dockFrame) dockFrame = requestAnimationFrame(dockLayout);
+};
+const dockMove = (e: ReactPointerEvent<HTMLElement>) => {
+  if (
+    e.pointerType !== "mouse" ||
+    !matchMedia("(min-width: 761px) and (prefers-reduced-motion: no-preference)")
+      .matches
+  )
+    return;
+  dockNav = e.currentTarget;
+  dockY = e.clientY;
+  dockSchedule();
+};
+const dockLeave = () => {
+  dockY = null;
+  dockSchedule();
 };
 const limitLabels: Record<string, string> = {
   streams: "Stream limit",
@@ -467,7 +573,11 @@ function App() {
       className={`app-shell ${page === "open" || (page === "resource" && selected) ? "" : "fit"}`}
     >
       <aside className="sidebar">
-        <nav aria-label="Main navigation">
+        <nav
+          aria-label="Main navigation"
+          onPointerMove={dockMove}
+          onPointerLeave={dockLeave}
+        >
           <LiquidGlass className="dock-glass" bezel={14} refraction={14} />
           {[...sections, settingsSection].map((item) => (
             <button
@@ -480,7 +590,7 @@ function App() {
               onMouseLeave={hideNavTip}
               onBlur={hideNavTip}
             >
-              <Icon name={item.icon} size={19} />
+              <Icon name={item.icon} size={20} />
               <span className="nav-label">{item.label}</span>
               {item.id === "library" && library.length > 0 && (
                 <span className="nav-count">{library.length}</span>
@@ -504,7 +614,7 @@ function App() {
             onMouseLeave={hideNavTip}
             onBlur={hideNavTip}
           >
-            <Icon name={theme === "dark" ? "sun" : "moon"} size={18} />
+            <Icon name={theme === "dark" ? "sun" : "moon"} size={20} />
             <span className="nav-label">
               {theme === "dark" ? "Light" : "Dark"}
             </span>
@@ -518,7 +628,7 @@ function App() {
             onMouseLeave={hideNavTip}
             onBlur={hideNavTip}
           >
-            <Icon name="logout" size={18} />
+            <Icon name="logout" size={20} />
           </button>
           {navTip &&
             createPortal(

@@ -3442,6 +3442,40 @@ footer > span {
     transform: none;
   }
 }
+/* the desktop rail is a dock of rounded-square tiles that magnify by the
+   pointer's nearness: dockLayout (main.tsx) sets --dock-size (the tile's
+   real width and height, so tiles push each other and the gap holds) and
+   --dock-shift (the group's slide that keeps the pointer's spot under it).
+   Icons keep their size; only the box grows. Under reduced motion neither
+   variable is set and only the hover fill fades. */
+@media (min-width: 761px) {
+  .app-shell .sidebar nav {
+    gap: 14px;
+  }
+  .app-shell .sidebar .nav-item {
+    width: var(--dock-size, 44px);
+    height: var(--dock-size, 44px);
+    border-radius: 14px;
+    transform: translateY(var(--dock-shift, 0px));
+    transition:
+      width 180ms cubic-bezier(0.2, 0.8, 0.2, 1),
+      height 180ms cubic-bezier(0.2, 0.8, 0.2, 1),
+      transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1),
+      background-color 200ms var(--ease),
+      color 200ms var(--ease);
+  }
+  /* rides the corner as the tile grows, never scaled with it */
+  .app-shell .sidebar .nav-count {
+    top: -6px;
+    right: -6px;
+  }
+}
+@media (min-width: 761px) and (hover: hover) and (pointer: fine) {
+  /* only the tile under the pointer lightens; the active one stays filled */
+  .app-shell .sidebar .nav-item:not(.active, .nav-exit):hover {
+    background: var(--raised);
+  }
+}
 
 /* a page arrives: brief, small, never blocking */
 .app-shell main {
