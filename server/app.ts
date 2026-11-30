@@ -123,6 +123,15 @@ export function createApp(config: Config, db: DB) {
   app.use(express.json({ limit: "32kb" }));
   const ok = (res: express.Response, data: unknown, status = 200) =>
     res.status(status).json({ data });
+  /** free space new torrents must leave: the Settings override, else .env */
+  const reserve = async () =>
+    Number(
+      (
+        await db.query<{ value: number }>(
+          "SELECT value FROM settings WHERE key='minFreeBytes'",
+        )
+      ).rows[0]?.value ?? config.MIN_FREE_BYTES,
+    );
   app.get("/api/health", async (_req, res) => {
     let upstream = "unconfigured";
     if (config.WEBTOR_API_KEY) {
@@ -343,7 +352,7 @@ export function createApp(config: Config, db: DB) {
           "CACHE_FULL",
           "The torrent cache has reached its admission limit. Wait for cleanup.",
         );
-      if (disk.free < config.MIN_FREE_BYTES)
+      if (disk.free < (await reserve()))
         throw new AppError(
           507,
           "STORAGE_LOW",
@@ -874,7 +883,7 @@ export function createApp(config: Config, db: DB) {
   const sourceList = async (): Promise<StreamSources> => ({
     sources: (
       await db.query<StreamSource>(
-        'SELECT id,kind,url,name,api_key<>\'\' AS "hasKey",enabled FROM stream_sources ORDER BY position,created_at',
+        "SELECT id,kind,url,name,api_key<>'' AS \"hasKey\",enabled FROM stream_sources ORDER BY position,created_at",
       )
     ).rows,
     fixed: config.STREAM_ADDONS,
@@ -1010,7 +1019,7 @@ export function createApp(config: Config, db: DB) {
         transcodes: config.MAX_TRANSCODES,
         torrents: config.MAX_TORRENTS,
         cacheBytes: config.MAX_CACHE_BYTES,
-        minFreeBytes: config.MIN_FREE_BYTES,
+        minFreeBytes: await reserve(),
       },
       activeStreams: media.capacity.count("stream"),
       activeDownloads: media.capacity.count("download"),
@@ -1019,6 +1028,16 @@ export function createApp(config: Config, db: DB) {
       memoryBytes: process.memoryUsage().rss,
       uptimeSeconds: process.uptime(),
     });
+  });
+  app.put("/api/admin/storage/reserve", admin, async (req, res) => {
+    const { bytes } = z
+      .object({ bytes: z.number().int().min(0).max(1e15) })
+      .parse(req.body);
+    await db.query(
+      "INSERT INTO settings(key,value) VALUES('minFreeBytes',$1::jsonb) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+      [JSON.stringify(bytes)],
+    );
+    ok(res, { minFreeBytes: bytes });
   });
   app.get("/api/admin/reports", admin, async (_req, res) =>
     ok(

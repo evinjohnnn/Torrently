@@ -760,7 +760,19 @@ function App() {
                 </SettingsSection>
                 <StreamPrefsSettings userId={session.user.id} />
                 {session.user.admin && <StreamSourcesSettings />}
-                <StorageSettings storage={storage} />
+                <StorageSettings
+                  storage={storage}
+                  admin={session.user.admin}
+                  onReserve={(bytes) =>
+                    setStorage(
+                      (s) =>
+                        s && {
+                          ...s,
+                          limits: { ...s.limits, minFreeBytes: bytes },
+                        },
+                    )
+                  }
+                />
               </div>
             </div>
           )}
@@ -796,8 +808,21 @@ function SettingsSection({
     </section>
   );
 }
-function StorageSettings({ storage }: { storage: Storage | null }) {
+function StorageSettings({
+  storage,
+  admin,
+  onReserve,
+}: {
+  storage: Storage | null;
+  admin: boolean;
+  onReserve: (bytes: number) => void;
+}) {
   const [limits, setLimits] = useState(false);
+  // null until edited, so the field shows the server's current reserve
+  const [reserveGb, setReserveGb] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [reserveNote, setReserveNote] = useState("");
+  const currentGb = String(Number(storage?.limits.minFreeBytes ?? 0) / 1e9);
   return (
     <SettingsSection title="Storage">
       {storage ? (
@@ -819,6 +844,54 @@ function StorageSettings({ storage }: { storage: Storage | null }) {
               />
             )}
           </div>
+          {admin && (
+            <>
+              <form
+                className="source-add"
+                onSubmit={async (event) => {
+                  event.preventDefault();
+                  setSaving(true);
+                  setReserveNote("");
+                  try {
+                    const bytes = Math.round(
+                      Number(reserveGb ?? currentGb) * 1e9,
+                    );
+                    await api("/api/admin/storage/reserve", {
+                      method: "PUT",
+                      body: JSON.stringify({ bytes }),
+                    });
+                    onReserve(bytes);
+                    setReserveGb(null);
+                    setReserveNote(
+                      `Saved. New torrents now keep ${bytes ? bytes / 1e9 : 0} GB free.`,
+                    );
+                  } catch (e) {
+                    setReserveNote(message(e));
+                  } finally {
+                    setSaving(false);
+                  }
+                }}
+              >
+                <input
+                  id="reserve-gb"
+                  type="number"
+                  min="0"
+                  step="any"
+                  required
+                  value={reserveGb ?? currentGb}
+                  onChange={(event) => setReserveGb(event.target.value)}
+                  aria-label="Free space to keep, in GB"
+                />
+                <button className="label-add" disabled={saving}>
+                  {saving ? "Saving…" : "Save"}
+                </button>
+              </form>
+              <p className="label-muted" role="status">
+                {reserveNote ||
+                  "GB of disk to keep free. New torrents are refused below this; 0 turns the check off."}
+              </p>
+            </>
+          )}
           <button
             className="label-link"
             aria-expanded={limits}

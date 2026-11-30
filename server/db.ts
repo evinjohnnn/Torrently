@@ -74,4 +74,12 @@ const migrations: [number, string[]][] = [
       `INSERT INTO schema_migrations(version) VALUES (2) ON CONFLICT DO NOTHING`,
     ],
   ],
+  [
+    3,
+    [
+      // server limits the admin overrides from Settings; .env holds the defaults
+      `CREATE TABLE IF NOT EXISTS settings (key text PRIMARY KEY,value jsonb NOT NULL)`,
+      `INSERT INTO schema_migrations(version) VALUES (3) ON CONFLICT DO NOTHING`,
+    ],
+  ],
 ];

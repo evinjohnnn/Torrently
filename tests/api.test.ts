@@ -362,3 +362,15 @@ test("HEAD download preserves representation headers without response bytes", as
   assert(r.headers.get("content-type"));
   assert.equal(await r.text(), "");
 });
+test("admins set the free-space reserve from Settings, overriding .env", async () => {
+  assert.equal(
+    (await request("/api/admin/storage/reserve", "PUT", { bytes: -1 })).status,
+    400,
+  );
+  assert.equal(
+    (await request("/api/admin/storage/reserve", "PUT", { bytes: 7e9 })).status,
+    200,
+  );
+  const storage = await (await request("/api/admin/storage")).json();
+  assert.equal(storage.data.limits.minFreeBytes, 7e9);
+});
