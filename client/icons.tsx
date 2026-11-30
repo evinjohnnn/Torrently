@@ -21,7 +21,10 @@ export type IconName =
   | "back"
   | "refresh"
   | "bookmark"
-  | "info";
+  | "info"
+  | "swap"
+  | "muted"
+  | "sound";
 const paths: Record<IconName, string> = {
   plus: "M12 5v14M5 12h14",
   library: "M5 4v16M10 4v16M15 5l4 14",
@@ -50,6 +53,9 @@ const paths: Record<IconName, string> = {
   refresh: "M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7",
   // Instagram's save: a ribbon with a notch, filled once saved
   bookmark: "M19 21l-7-5-7 5V4.5A1.5 1.5 0 0 1 6.5 3h11A1.5 1.5 0 0 1 19 4.5Z",
+  swap: "M4 7h13m0 0-3.5-3.5M17 7l-3.5 3.5M20 17H7m0 0 3.5-3.5M7 17l3.5 3.5",
+  muted: "M11 5 6 9H3v6h3l5 4ZM16 9l5 6m0-6-5 6",
+  sound: "M11 5 6 9H3v6h3l5 4ZM15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13",
 };
 export function Icon({
   name,

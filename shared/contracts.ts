@@ -58,8 +58,15 @@ export interface MovieDetail extends Omit<DiscoverItem, "backdrop"> {
   runtime?: number;
   genres: string[];
   director?: string;
-  cast: string[];
+  /** photo is an image file name, like poster */
+  cast: { name: string; role?: string; photo?: string }[];
   imdbId?: string;
+  /** a YouTube video id */
+  trailer?: string;
+  /** the title treatment as a transparent PNG image file name */
+  logo?: string;
+  /** the US rating, e.g. PG-13 */
+  certification?: string;
   reviews: { author: string; rating?: number; content: string }[];
 }
 /** GET /api/streams/:imdbId — torrents found by the configured addons. */

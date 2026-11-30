@@ -51,6 +51,19 @@ export class Webtor {
     options: RequestInit = {},
     signal?: AbortSignal,
   ): Promise<T> {
+    return JSON.parse(
+      (await this.raw(path, options, signal)).toString(),
+    ) as T;
+  }
+  /** the .torrent file the engine keeps for a resource it has resolved */
+  torrentFile(id: string, signal?: AbortSignal) {
+    return this.raw(`/resource/${validHash(id)}.torrent`, {}, signal);
+  }
+  async raw(
+    path: string,
+    options: RequestInit = {},
+    signal?: AbortSignal,
+  ): Promise<Buffer> {
     if (!this.config.WEBTOR_API_KEY)
       throw new AppError(
         503,
@@ -107,7 +120,7 @@ export class Webtor {
         }
         chunks.push(value);
       }
-      return JSON.parse(Buffer.concat(chunks).toString()) as T;
+      return Buffer.concat(chunks);
     } catch (e) {
       if (e instanceof AppError) throw e;
       if (signal?.aborted)

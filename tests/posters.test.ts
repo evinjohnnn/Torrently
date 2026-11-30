@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   streamNumbers,
   streamTags,
+  toDetail,
   torrentStreams,
   torznabStreams,
 } from "../server/posters.js";
@@ -131,4 +132,45 @@ test("torznab items need an infohash or a magnet and keep seeds and size", () =>
       bytes: undefined,
     },
   ]);
+});
+
+test("movie details pick a safe trailer, logo and US rating", () => {
+  const detail = toDetail({
+    id: 7,
+    title: "Whalefall",
+    poster_path: "/poster.jpg",
+    credits: {
+      cast: [{ name: "Austin Abrams", character: "Jay", profile_path: "/a.jpg" }],
+    },
+    videos: {
+      results: [
+        { key: "bad key <x>", site: "YouTube", type: "Trailer" },
+        { key: "teaser00001", site: "YouTube", type: "Teaser" },
+        { key: "fanmade0001", site: "YouTube", type: "Trailer" },
+        { key: "official001", site: "YouTube", type: "Trailer", official: true, iso_639_1: "en" },
+      ],
+    },
+    images: {
+      logos: [
+        { file_path: "/logo.svg", iso_639_1: "en" },
+        { file_path: "/french.png", iso_639_1: "fr" },
+        { file_path: "/english.png", iso_639_1: "en" },
+      ],
+    },
+    release_dates: {
+      results: [
+        { iso_3166_1: "GB", release_dates: [{ certification: "15" }] },
+        { iso_3166_1: "US", release_dates: [{ certification: "" }, { certification: "PG-13" }] },
+      ],
+    },
+  });
+  assert.equal(detail.trailer, "official001");
+  assert.equal(detail.logo, "english.png");
+  assert.equal(detail.certification, "PG-13");
+  assert.deepEqual(detail.cast, [{ name: "Austin Abrams", role: "Jay", photo: "a.jpg" }]);
+  // nothing usable leaves the fields out rather than guessing
+  const bare = toDetail({ id: 8, videos: { results: [{ key: "x", site: "Vimeo", type: "Trailer" }] } });
+  assert.equal(bare.trailer, undefined);
+  assert.equal(bare.logo, undefined);
+  assert.equal(bare.certification, undefined);
 });

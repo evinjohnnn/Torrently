@@ -68,6 +68,8 @@ export function createApp(config: Config, db: DB) {
           mediaSrc: ["'self'", "blob:"],
           connectSrc: ["'self'"],
           workerSrc: ["'self'", "blob:"],
+          // movie trailers, from YouTube's no-cookie player
+          frameSrc: ["https://www.youtube-nocookie.com"],
           objectSrc: ["'none'"],
           frameAncestors: ["'none'"],
           upgradeInsecureRequests: config.COOKIE_SECURE === "true" ? [] : null,
@@ -672,6 +674,15 @@ export function createApp(config: Config, db: DB) {
     );
     res.set("Content-Disposition", attachment(file.name));
     await media.forward(req, res, ticket.split("/").pop()!);
+  });
+  app.get("/api/torrents/:id/torrent", async (req, res) => {
+    const resource = await resourceAccess(req);
+    const file = await engine.torrentFile(resource.id);
+    res.set({
+      "Content-Type": "application/x-bittorrent",
+      "Content-Disposition": attachment(`${resource.name}.torrent`),
+    });
+    res.send(file);
   });
   app.get("/api/torrents/:id/archive", async (req, res) => {
     const resource = await resourceAccess(req),

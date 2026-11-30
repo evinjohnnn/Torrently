@@ -11,7 +11,8 @@ import type {
 const IMAGE_BYTES = 4_000_000;
 const LIST_TTL = 60 * 60 * 1000;
 export const IMAGE_FILE = /^[\w-]+\.(jpg|png)$/;
-export const IMAGE_SIZES = ["w342", "w780", "w1280"] as const;
+// w185 is the largest cast photo below "original", w500 the logo's
+export const IMAGE_SIZES = ["w185", "w342", "w500", "w780", "w1280"] as const;
 const genre = (id: number) => ({
   path: "/discover/movie",
   params: { with_genres: id, sort_by: "popularity.desc", "vote_count.gte": 100 },
@@ -148,7 +149,7 @@ export async function related(key: string, id: number) {
 }
 
 interface Credits {
-  cast?: { name: string }[];
+  cast?: { name: string; character?: string; profile_path?: string | null }[];
   crew?: { name: string; job: string }[];
 }
 interface Reviews {
@@ -158,50 +159,104 @@ interface Reviews {
     author_details?: { rating?: number | null };
   }[];
 }
+export type TmdbMovie = Movie & {
+  imdb_id?: string | null;
+  runtime?: number | null;
+  genres?: { name: string }[];
+  credits?: Credits;
+  reviews?: Reviews;
+  videos?: {
+    results?: {
+      key: string;
+      site: string;
+      type: string;
+      official?: boolean;
+      iso_639_1?: string;
+    }[];
+  };
+  images?: { logos?: { file_path: string; iso_639_1?: string | null }[] };
+  release_dates?: {
+    results?: {
+      iso_3166_1: string;
+      release_dates?: { certification?: string }[];
+    }[];
+  };
+};
 // ponytail: same hourly cache, capped by dropping the oldest entry
 const details = new Map<number, { at: number; movie: MovieDetail }>();
 
-export async function movieDetail(key: string, id: number) {
-  const hit = details.get(id);
-  if (hit && Date.now() - hit.at < LIST_TTL) return hit.movie;
-  const movie = await tmdb<
-    Movie & {
-      imdb_id?: string | null;
-      runtime?: number | null;
-      genres?: { name: string }[];
-      credits?: Credits;
-      reviews?: Reviews;
-    }
-  >(key, `/movie/${id}`, { append_to_response: "credits,reviews" });
-  const poster = movie.poster_path?.slice(1) ?? "";
-  const detail: MovieDetail = {
+const imageFile = (path?: string | null) => {
+  const file = path?.slice(1) ?? "";
+  return IMAGE_FILE.test(file) ? file : undefined;
+};
+/** TMDB's movie with credits, reviews, videos, images and release dates appended. */
+export function toDetail(movie: TmdbMovie): MovieDetail {
+  // an official English YouTube trailer first, then any YouTube trailer; the
+  // key lands in an iframe src, so it must look like a YouTube id
+  const trailers = (movie.videos?.results ?? []).filter(
+    (video) =>
+      video.site === "YouTube" &&
+      video.type === "Trailer" &&
+      /^[\w-]{11}$/.test(video.key),
+  );
+  const trailer =
+    trailers.find((video) => video.official && video.iso_639_1 === "en") ??
+    trailers[0];
+  const logos = movie.images?.logos ?? [];
+  const logo = [
+    ...logos.filter((image) => image.iso_639_1 === "en"),
+    ...logos,
+  ].find((image) => imageFile(image.file_path));
+  const certification = movie.release_dates?.results
+    ?.find((country) => country.iso_3166_1 === "US")
+    ?.release_dates?.map((release) => release.certification?.trim() ?? "")
+    .find((rating) => /^[\w-]{1,10}$/.test(rating));
+  return {
     id: movie.id,
     title: movie.title ?? "Untitled",
     year: movie.release_date?.slice(0, 4) || undefined,
     rating: Math.round((movie.vote_average ?? 0) * 10) / 10,
     overview: movie.overview ?? "",
-    poster: IMAGE_FILE.test(poster) ? poster : "",
+    poster: imageFile(movie.poster_path) ?? "",
     runtime: movie.runtime || undefined,
     genres: (movie.genres ?? []).map((genre) => genre.name),
     director: movie.credits?.crew
       ?.filter((person) => person.job === "Director")
       .map((person) => person.name)
       .join(", "),
-    cast: (movie.credits?.cast ?? []).slice(0, 6).map((person) => person.name),
+    cast: (movie.credits?.cast ?? []).slice(0, 8).map((person) => ({
+      name: person.name,
+      role: person.character || undefined,
+      photo: imageFile(person.profile_path),
+    })),
     imdbId: /^tt\d{7,9}$/.test(movie.imdb_id ?? "")
       ? movie.imdb_id!
       : undefined,
+    trailer: trailer?.key,
+    logo: logo && imageFile(logo.file_path),
+    certification,
     reviews: (movie.reviews?.results ?? []).slice(0, 10).map((review) => ({
       author: review.author,
       rating: review.author_details?.rating ?? undefined,
       content: review.content.slice(0, 2000),
     })),
   };
+}
+
+export async function movieDetail(key: string, id: number) {
+  const hit = details.get(id);
+  if (hit && Date.now() - hit.at < LIST_TTL) return hit.movie;
+  const detail = toDetail(
+    await tmdb<TmdbMovie>(key, `/movie/${id}`, {
+      append_to_response: "credits,reviews,videos,images,release_dates",
+      // logos in English or with no text; the rest of the response ignores it
+      include_image_language: "en,null",
+    }),
+  );
   if (details.size >= 500) details.delete(details.keys().next().value!);
   details.set(id, { at: Date.now(), movie: detail });
   return detail;
 }
-
 // release-name conventions; the first matching quality wins
 const QUALITIES: [string, RegExp][] = [
   ["4K", /\b(2160p|4k|uhd)\b/i],

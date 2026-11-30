@@ -52,7 +52,13 @@ import "@fontsource/space-mono/latin-700.css";
 import "./style.css";
 
 type Page =
-  "open" | "library" | "favorites" | "downloads" | "settings" | "resource";
+  | "open"
+  | "library"
+  | "favorites"
+  | "downloads"
+  | "settings"
+  | "resource"
+  | "movie";
 const sections: Array<{ id: Page; label: string; icon: IconName }> = [
   { id: "open", label: "Open torrent", icon: "plus" },
   { id: "library", label: "Library", icon: "library" },
@@ -127,6 +133,7 @@ function App() {
   const [health, setHealth] = useState<Health | null>(null);
   const [storage, setStorage] = useState<Storage | null>(null);
   const [downloads, setDownloads] = useState<DownloadItem[]>([]);
+  const [watching, setWatching] = useState<Watching | null>(null);
   const operation = useRef<AbortController | null>(null);
   const currentEntry = library.find(
     (entry) => entry.resourceId === resource?.id,
@@ -185,6 +192,14 @@ function App() {
     const timer = setTimeout(() => setNotice(""), 5000);
     return () => clearTimeout(timer);
   }, [notice]);
+  // messages sit at the top of the page; a button far below (the movie
+  // page's panel) would otherwise fail or wait out of sight
+  useEffect(() => {
+    if (error || notice || busy)
+      document
+        .querySelector(".message")
+        ?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [error, notice, busy]);
 
   async function perform(action: () => Promise<void>) {
     setError("");
@@ -220,7 +235,8 @@ function App() {
       setBusy(false);
     }
   }
-  async function submit(magnet?: string, torrent?: File) {
+  /** with `stay`, the torrent resolves without leaving the current page */
+  async function submit(magnet?: string, torrent?: File, stay = false) {
     setBusy(true);
     setBusyMessage("Resolving torrent metadata from peers…");
     setError("");
@@ -246,15 +262,42 @@ function App() {
             },
         operation.current.signal,
       );
-      setResource(value);
-      setSelected(null);
-      setPage("resource");
+      if (!stay) {
+        setResource(value);
+        setSelected(null);
+        setPage("resource");
+      }
       await loadLibrary();
+      return value;
     } catch (e) {
       setError(message(e));
     } finally {
       setBusy(false);
     }
+  }
+  function watch(pick: Watching) {
+    setWatching(pick);
+    navigate("movie");
+    window.scrollTo({ top: 0 });
+  }
+  // the movie page's buttons: each resolves the picked torrent first
+  async function streamMovie(magnet: string) {
+    const value = await submit(magnet);
+    if (value) setSelected(largestVideo(value) ?? null);
+  }
+  async function downloadMovie(magnet: string) {
+    const value = await submit(magnet, undefined, true);
+    if (value) download(largestVideo(value), value);
+  }
+  async function torrentFile(magnet: string) {
+    const value = await submit(magnet, undefined, true);
+    if (!value) return;
+    const link = document.createElement("a");
+    link.href = `/api/torrents/${encodeURIComponent(value.id)}/torrent`;
+    link.download = `${value.name}.torrent`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
   }
   async function saveResource(favorite = false) {
     if (!resource) return;
@@ -300,7 +343,8 @@ function App() {
       setError(`Playback progress could not be saved: ${message(e)}`);
     }
   }
-  function download(file?: TorrentFile) {
+  function download(file?: TorrentFile, from = resource) {
+    const resource = from;
     if (!resource) return;
     const url = file
       ? fileUrl(resource.id, file.id)
@@ -435,7 +479,7 @@ function App() {
       // a playing video gets the page to itself: the page scrolls normally
       // the open page scrolls like a catalogue, settings outgrew one screen;
       // the others hold to one screen
-      className={`app-shell ${page === "open" || page === "library" || page === "favorites" || page === "settings" || (page === "resource" && selected) ? "" : "fit"}`}
+      className={`app-shell ${page === "open" || page === "library" || page === "favorites" || page === "settings" || page === "movie" || (page === "resource" && selected) ? "" : "fit"}`}
     >
       <aside className="sidebar">
         <nav aria-label="Main navigation">
@@ -557,10 +601,7 @@ function App() {
             </div>
           )}
           {page === "open" && (
-            <Discover
-              userId={session.user.id}
-              onOpen={(link) => void submit(link)}
-            >
+            <Discover userId={session.user.id} onWatch={watch}>
               <section className="open-intro" aria-labelledby="open-title">
                 <h1 id="open-title">
                   Stream &amp; download
@@ -571,15 +612,17 @@ function App() {
                   start watching or downloading through your own server. No
                   torrent client required.
                 </p>
-                <TorrentInput busy={busy} onSubmit={submit} />
+                <TorrentInput
+                  busy={busy}
+                  onSubmit={async (magnet, file) => {
+                    await submit(magnet, file);
+                  }}
+                />
               </section>
             </Discover>
           )}
           {page === "library" && (
-            <Browse
-              userId={session.user.id}
-              onOpen={(link) => void submit(link)}
-            />
+            <Browse userId={session.user.id} onWatch={watch} />
           )}
           {page === "favorites" && (
             <>
@@ -587,10 +630,7 @@ function App() {
                 <h1>Watch list</h1>
                 <p>Movies you saved, and the torrents you starred.</p>
               </div>
-              <WatchList
-                userId={session.user.id}
-                onOpen={(link) => void submit(link)}
-              />
+              <WatchList userId={session.user.id} onWatch={watch} />
               {library.some((item) => item.favorite) && (
                 <>
                   <h2 className="watch-heading">Starred torrents</h2>
@@ -603,6 +643,17 @@ function App() {
                 </>
               )}
             </>
+          )}
+          {page === "movie" && watching && (
+            <MoviePage
+              key={watching.movie.id}
+              pick={watching}
+              userId={session.user.id}
+              busy={busy}
+              onStream={(magnet) => void streamMovie(magnet)}
+              onDownload={(magnet) => void downloadMovie(magnet)}
+              onTorrent={(magnet) => void torrentFile(magnet)}
+            />
           )}
           {page === "resource" && resource && (
             <>
@@ -906,12 +957,14 @@ function StorageSettings({
                   ["Active streams", storage.activeStreams],
                   ["Active downloads", storage.activeDownloads],
                   ["Torrent cache", bytes(storage.cacheBytes)],
-                  ...Object.entries(storage.limits ?? {}).map(([key, value]) => [
-                    limitLabels[key] ?? key.replace(/([A-Z])/g, " $1"),
-                    /Bytes$/.test(key) && typeof value === "number"
-                      ? bytes(value)
-                      : value,
-                  ]),
+                  ...Object.entries(storage.limits ?? {}).map(
+                    ([key, value]) => [
+                      limitLabels[key] ?? key.replace(/([A-Z])/g, " $1"),
+                      /Bytes$/.test(key) && typeof value === "number"
+                        ? bytes(value)
+                        : value,
+                    ],
+                  ),
                 ] as Array<[string, string | number]>
               ).map(([label, value]) => (
                 <div key={label}>
@@ -1039,7 +1092,11 @@ function Reorder<T>({
             onPointerCancel={drop}
             onKeyDown={(event) => {
               const step =
-                event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
+                event.key === "ArrowUp"
+                  ? -1
+                  : event.key === "ArrowDown"
+                    ? 1
+                    : 0;
               const to = i + step;
               if (!step || to < 0 || to >= items.length) return;
               event.preventDefault();
@@ -1254,10 +1311,7 @@ function StreamSourcesSettings() {
                   autoComplete="off"
                 />
               )}
-              <button
-                className="label-add"
-                disabled={busy === `add-${kind}`}
-              >
+              <button className="label-add" disabled={busy === `add-${kind}`}>
                 {busy === `add-${kind}` ? "Checking…" : "Add"}
               </button>
             </form>
@@ -1311,9 +1365,7 @@ function StreamSourcesSettings() {
               </Reorder>
             ) : (
               !(kind === "addon" && data?.fixed.length) && (
-                <p className="source-empty">
-                  {data ? text.empty : "Loading…"}
-                </p>
+                <p className="source-empty">{data ? text.empty : "Loading…"}</p>
               )
             )}
             {kind === "addon" &&
@@ -2104,12 +2156,14 @@ const tmdbPage = (movie: DiscoverItem) =>
 function comingOn(movie: DiscoverItem) {
   const today = new Date().toISOString().slice(0, 10);
   if (movie.released && movie.released <= today) return null;
-  if (!movie.released) return movie.year ? null : <span className="coming">Upcoming</span>;
+  if (!movie.released)
+    return movie.year ? null : <span className="coming">Upcoming</span>;
   const date = new Date(`${movie.released}T00:00`);
   const label = date.toLocaleDateString(undefined, {
     month: "short",
     day: "numeric",
-    year: date.getFullYear() === new Date().getFullYear() ? undefined : "numeric",
+    year:
+      date.getFullYear() === new Date().getFullYear() ? undefined : "numeric",
   });
   return <span className="coming">Coming {label}</span>;
 }
@@ -2118,11 +2172,11 @@ function comingOn(movie: DiscoverItem) {
 function Discover({
   children,
   userId,
-  onOpen,
+  onWatch,
 }: {
   children: ReactNode;
   userId: string;
-  onOpen: (magnet: string) => void;
+  onWatch: (pick: Watching) => void;
 }) {
   const [movie, setMovie] = useState<DiscoverItem | null>(null);
   const [rows, setRows] = useState<
@@ -2257,7 +2311,7 @@ function Discover({
           movie={movie}
           userId={userId}
           onClose={() => setMovie(null)}
-          onOpen={onOpen}
+          onWatch={onWatch}
           onMore={setMovie}
         />
       )}
@@ -2267,10 +2321,10 @@ function Discover({
 // movies saved with the bookmark in the movie sheet, newest first
 function WatchList({
   userId,
-  onOpen,
+  onWatch,
 }: {
   userId: string;
-  onOpen: (magnet: string) => void;
+  onWatch: (pick: Watching) => void;
 }) {
   const [marks, setMarks] = useState(() => loadMarks(userId));
   const [movie, setMovie] = useState<DiscoverItem | null>(null);
@@ -2303,7 +2357,7 @@ function WatchList({
             // an unsave in the sheet takes the movie off the list
             setMarks(loadMarks(userId));
           }}
-          onOpen={onOpen}
+          onWatch={onWatch}
         />
       )}
     </>
@@ -2420,9 +2474,17 @@ function PosterRow({
               )
             : Array.from({ length: 7 }, (_, i) =>
                 wide ? (
-                  <span key={i} className="wide-card skeleton" aria-hidden="true" />
+                  <span
+                    key={i}
+                    className="wide-card skeleton"
+                    aria-hidden="true"
+                  />
                 ) : (
-                  <span key={i} className="open-card skeleton" aria-hidden="true">
+                  <span
+                    key={i}
+                    className="open-card skeleton"
+                    aria-hidden="true"
+                  >
                     <span className="poster" />
                   </span>
                 ),
@@ -2467,10 +2529,7 @@ const genres = [
 ] as const;
 type Genre = (typeof genres)[number]["id"];
 type BrowseList =
-  | "trending"
-  | "all"
-  | (typeof browseRows)[number]["id"]
-  | Genre;
+  "trending" | "all" | (typeof browseRows)[number]["id"] | Genre;
 // original languages worth a filter, by ISO 639-1 code
 const languages = [
   ["en", "English"],
@@ -2510,10 +2569,10 @@ interface Pile {
 }
 function Browse({
   userId,
-  onOpen,
+  onWatch,
 }: {
   userId: string;
-  onOpen: (magnet: string) => void;
+  onWatch: (pick: Watching) => void;
 }) {
   const [movie, setMovie] = useState<{
     item: DiscoverItem;
@@ -2659,15 +2718,15 @@ function Browse({
   const gridItems = Array.isArray(first)
     ? [...first, ...(pile?.items ?? [])]
     : undefined;
-  const showMore =
-    Array.isArray(first) && first.length >= PAGE && !pile?.done;
+  const showMore = Array.isArray(first) && first.length >= PAGE && !pile?.done;
   const moreUrl = (page: number) =>
     typed
       ? `/api/search?q=${encodeURIComponent(found!.query)}&page=${page}`
       : `/api/discover/${shown!.id}?page=${page}${lang ? `&lang=${lang}` : ""}`;
-  const genre = pick && genres.some((item) => item.id === pick.id)
-    ? (pick.id as Genre)
-    : null;
+  const genre =
+    pick && genres.some((item) => item.id === pick.id)
+      ? (pick.id as Genre)
+      : null;
   const viewAll = (id: BrowseList, label: string) => {
     setPick({ id, label });
     scrollTo({
@@ -2839,7 +2898,7 @@ function Browse({
           start={movie.start}
           userId={userId}
           onClose={() => setMovie(null)}
-          onOpen={onOpen}
+          onWatch={onWatch}
           onMore={open}
         />
       )}
@@ -2881,7 +2940,9 @@ function Hero({
   return (
     <section
       className="hero"
-      aria-label={movie ? `Featured: ${movie.title}` : "Loading featured movies"}
+      aria-label={
+        movie ? `Featured: ${movie.title}` : "Loading featured movies"
+      }
       aria-busy={!movie}
     >
       {items.map(
@@ -2913,9 +2974,7 @@ function Hero({
               </>
             )}
           </p>
-          {movie.overview && (
-            <p className="hero-overview">{movie.overview}</p>
-          )}
+          {movie.overview && <p className="hero-overview">{movie.overview}</p>}
           <div className="hero-actions">
             <button
               type="button"
@@ -2987,7 +3046,9 @@ function GenreChips({
           <span
             className="genres-pill"
             aria-hidden="true"
-            style={{ "--x": `${pill.x}px`, "--w": `${pill.w}px` } as CSSProperties}
+            style={
+              { "--x": `${pill.x}px`, "--w": `${pill.w}px` } as CSSProperties
+            }
           />
         )}
         {chips.map((chip) => (
@@ -3185,6 +3246,32 @@ function loadMarks(userId: string): Record<string, MovieMark> {
     return {};
   }
 }
+function saveMark(userId: string, movie: DiscoverItem, next: MovieMark) {
+  const marks = loadMarks(userId);
+  if (next.watched || next.watchlist || next.rating)
+    marks[movie.id] = { ...next, movie };
+  else delete marks[movie.id];
+  try {
+    localStorage.setItem(marksKey(userId), JSON.stringify(marks));
+  } catch {
+    // storage blocked: the mark lasts until the page is left
+  }
+}
+/** a stream picked in the movie sheet, and what the sheet had loaded */
+interface Watching {
+  movie: DiscoverItem;
+  stream: MovieStream;
+  release: string;
+  detail?: MovieDetail;
+  streams: MovieStream[];
+}
+const magnetOf = (stream: MovieStream, release: string) =>
+  `magnet:?xt=urn:btih:${stream.infoHash}&dn=${encodeURIComponent(release)}`;
+// the film itself, past samples and extras
+const largestVideo = (resource: Resource) =>
+  resource.files
+    .filter((file) => file.kind === "video")
+    .sort((a, b) => b.size - a.size)[0];
 // an addon title is a release name, then a line or two of seeds/size/source
 const streamLines = (stream: MovieStream) =>
   (stream.title || stream.name).split("\n").filter(Boolean);
@@ -3226,17 +3313,14 @@ const formats = (stream: MovieStream) => {
 function SeedBars({ seeds }: { seeds: number }) {
   const on = seeds >= 300 ? 4 : seeds >= 150 ? 3 : seeds >= 50 ? 2 : 1;
   return (
-    <span
-      className={`seed-bars ${on === 1 ? "weak" : ""}`}
-      aria-hidden="true"
-    >
+    <span className={`seed-bars ${on === 1 ? "weak" : ""}`} aria-hidden="true">
       {[1, 2, 3, 4].map((bar) => (
         <i key={bar} className={bar <= on ? "on" : undefined} />
       ))}
     </span>
   );
 }
-// the top stream under the current sort, as one glass card with a Play
+// the top stream under the current sort, as one glass card whose title plays it
 function BestMatch({
   stream,
   why,
@@ -3257,7 +3341,11 @@ function BestMatch({
         <Icon name="star" size={12} />
         Best match · {why.toLowerCase()}
       </span>
-      <h3 title={release}>{versionName(stream) || release}</h3>
+      <h3 title={release}>
+        <button type="button" onClick={() => onPick(stream, release)}>
+          {versionName(stream) || release}
+        </button>
+      </h3>
       {audioLine(stream) && <p>{audioLine(stream)}</p>}
       {badges.length > 0 && (
         <span className="movie-formats">
@@ -3276,10 +3364,6 @@ function BestMatch({
         )}
         {where && <span>{where}</span>}
       </span>
-      <button className="movie-play" onClick={() => onPick(stream, release)}>
-        <Icon name="play" size={16} />
-        Play
-      </button>
     </section>
   );
 }
@@ -3780,9 +3864,15 @@ function StreamsPanel({
                       >
                         <span className="movie-version">
                           <strong>
-                            {name ? (codec ? `${name} · ${codec}` : name) : release}
+                            {name
+                              ? codec
+                                ? `${name} · ${codec}`
+                                : name
+                              : release}
                           </strong>
-                          <small>{audioLine(stream) ?? "Audio not listed"}</small>
+                          <small>
+                            {audioLine(stream) ?? "Audio not listed"}
+                          </small>
                         </span>
                         <span className="movie-stream-stats">
                           {stream.bytes !== undefined && bytes(stream.bytes)}
@@ -3810,14 +3900,14 @@ function MovieDialog({
   movie,
   userId,
   onClose,
-  onOpen,
+  onWatch,
   onMore,
   start,
 }: {
   movie: DiscoverItem;
   userId: string;
   onClose: () => void;
-  onOpen: (magnet: string) => void;
+  onWatch: (pick: Watching) => void;
   /** a pick from "More like this": the caller swaps the dialog to it */
   onMore?: (movie: DiscoverItem) => void;
   /** "Play" on the billboard lands on the streams page */
@@ -3878,15 +3968,7 @@ function MovieDialog({
   }, [movie.id]);
   const update = (next: MovieMark) => {
     setMark(next);
-    const marks = loadMarks(userId);
-    if (next.watched || next.watchlist || next.rating)
-      marks[movie.id] = { ...next, movie };
-    else delete marks[movie.id];
-    try {
-      localStorage.setItem(marksKey(userId), JSON.stringify(marks));
-    } catch {
-      // storage blocked: the mark lasts until the dialog closes
-    }
+    saveMark(userId, movie, next);
   };
   const info = typeof detail === "object" ? detail : undefined;
   const streamList = Array.isArray(found) ? found : [];
@@ -3947,9 +4029,7 @@ function MovieDialog({
           />
           <div className="movie-title">
             <p>Movie{movie.year && ` · ${movie.year}`}</p>
-            <h2 id={view === "details" ? titleId : undefined}>
-              {movie.title}
-            </h2>
+            <h2 id={view === "details" ? titleId : undefined}>{movie.title}</h2>
           </div>
         </div>
         <div className="movie-actions">
@@ -3962,7 +4042,9 @@ function MovieDialog({
                 // a fresh element per state, so the count fades in
                 key={found === undefined ? "wait" : "count"}
                 className={found === undefined ? "wait" : ""}
-                aria-label={found === undefined ? "Looking for streams" : undefined}
+                aria-label={
+                  found === undefined ? "Looking for streams" : undefined
+                }
               >
                 {Array.isArray(found) && found.length}
               </small>
@@ -3970,8 +4052,12 @@ function MovieDialog({
           </button>
           <button
             className="movie-round movie-save"
-            aria-label={mark.watchlist ? "Saved to watch list" : "Save to watch list"}
-            title={mark.watchlist ? "Saved to watch list" : "Save to watch list"}
+            aria-label={
+              mark.watchlist ? "Saved to watch list" : "Save to watch list"
+            }
+            title={
+              mark.watchlist ? "Saved to watch list" : "Save to watch list"
+            }
             aria-pressed={!!mark.watchlist}
             onClick={() => update({ ...mark, watchlist: !mark.watchlist })}
           >
@@ -4020,7 +4106,7 @@ function MovieDialog({
               {!!info?.cast.length && (
                 <div>
                   <dt>Cast</dt>
-                  <dd>{info.cast.join(", ")}</dd>
+                  <dd>{info.cast.map((person) => person.name).join(", ")}</dd>
                 </div>
               )}
             </dl>
@@ -4087,7 +4173,9 @@ function MovieDialog({
               <strong id={view === "streams" ? titleId : undefined}>
                 {movie.title}
               </strong>
-              <small>{[movie.year, ...facts].filter(Boolean).join(" · ")}</small>
+              <small>
+                {[movie.year, ...facts].filter(Boolean).join(" · ")}
+              </small>
             </span>
           </button>
           {closeButton}
@@ -4136,9 +4224,15 @@ function MovieDialog({
                 prefs={prefs}
                 onPick={(stream, release) => {
                   close();
-                  onOpen(
-                    `magnet:?xt=urn:btih:${stream.infoHash}&dn=${encodeURIComponent(release)}`,
-                  );
+                  // what the sheet already loaded rides along, so the page
+                  // opens without a second wait on TMDB and the addons
+                  onWatch({
+                    movie,
+                    stream,
+                    release,
+                    detail: info,
+                    streams: streamList,
+                  });
                 }}
               />
             )
@@ -4171,6 +4265,403 @@ function MovieDialog({
         </div>
       </div>
     </dialog>
+  );
+}
+const YOUTUBE = "https://www.youtube-nocookie.com";
+// a picked stream's own page: the trailer (or the backdrop) up top, the film
+// beside the release it will play, and the streams list to change version
+function MoviePage({
+  pick,
+  userId,
+  busy,
+  onStream,
+  onDownload,
+  onTorrent,
+}: {
+  pick: Watching;
+  userId: string;
+  busy: boolean;
+  onStream: (magnet: string) => void;
+  onDownload: (magnet: string) => void;
+  onTorrent: (magnet: string) => void;
+}) {
+  const { movie, streams } = pick;
+  const [choice, setChoice] = useState({
+    stream: pick.stream,
+    release: pick.release,
+  });
+  const [changing, setChanging] = useState(false);
+  const [detail, setDetail] = useState(pick.detail);
+  const [mark, setMark] = useState<MovieMark>(
+    () => loadMarks(userId)[movie.id] ?? {},
+  );
+  const [prefs] = useState(() => loadPrefs(userId));
+  const [muted, setMuted] = useState(true);
+  const [playing, setPlaying] = useState(false);
+  // the trailer plays once, then the still takes over again
+  const [ended, setEnded] = useState(false);
+  const [copied, setCopied] = useState(false);
+  // the trailer is motion the viewer didn't ask for; reduced motion keeps the still
+  const [still] = useState(
+    () => matchMedia("(prefers-reduced-motion: reduce)").matches,
+  );
+  const frame = useRef<HTMLIFrameElement>(null);
+  const panel = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (detail) return;
+    const cancel = new AbortController();
+    api<MovieDetail>(`/api/movie/${movie.id}`, {}, cancel.signal)
+      .then(setDetail)
+      .catch(() => {
+        // the page stands on the card alone
+      });
+    return () => cancel.abort();
+  }, [movie.id, detail]);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 1600);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  // the still holds until YouTube says the trailer is playing, so a blocked
+  // or broken video never covers it, and comes back over any moment the
+  // player would show its own controls
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let gone: ReturnType<typeof setTimeout> | undefined;
+    const heard = (event: MessageEvent) => {
+      if (
+        event.origin !== YOUTUBE ||
+        event.source !== frame.current?.contentWindow
+      )
+        return;
+      let data: { event?: string; info?: { playerState?: number } | number };
+      try {
+        data = JSON.parse(String(event.data));
+      } catch {
+        return;
+      }
+      const state =
+        typeof data.info === "number" ? data.info : data.info?.playerState;
+      // 1 is playing; YouTube's title and pause button show for the first
+      // few seconds of play, so the still holds until they have faded
+      if (state === 1 && !timer)
+        timer = setTimeout(() => setPlaying(true), 4500);
+      // 0 ended, 2 paused, 3 buffering: each brings up YouTube's pause button,
+      // spinner or end screen, so the still fades back over them
+      if (state === 0 || state === 2 || state === 3) {
+        clearTimeout(timer);
+        timer = undefined;
+        setPlaying(false);
+      }
+      // once the fade is done the player goes, sound and all
+      if (state === 0) gone = setTimeout(() => setEnded(true), 1300);
+    };
+    addEventListener("message", heard);
+    return () => {
+      removeEventListener("message", heard);
+      clearTimeout(timer);
+      clearTimeout(gone);
+    };
+  }, []);
+  const { stream, release } = choice;
+  const magnet = magnetOf(stream, release);
+  const trailer = !still && !ended && detail?.trailer;
+  const video = tagLabels(stream, "video").filter(
+    (label) => label !== "H.264" && label !== "HEVC",
+  );
+  const facts: [string, ReactNode][] = [
+    ["Version", versionName(stream) || "Not listed"],
+    [
+      "Video",
+      [
+        codecName(stream),
+        ...video.map((label) => (label === "DV" ? "Dolby Vision" : label)),
+      ]
+        .filter(Boolean)
+        .join(" · ") || "Not listed",
+    ],
+    [
+      "Audio",
+      [tagLabels(stream, "audio")[0], audioLine(stream)]
+        .filter(Boolean)
+        .join(" · ") || "Not listed",
+    ],
+    ["Size", stream.bytes !== undefined ? bytes(stream.bytes) : "Not listed"],
+    [
+      "Seeds",
+      stream.seeds !== undefined ? (
+        <span className="watch-seeds">
+          <SeedBars seeds={stream.seeds} />
+          {stream.seeds}
+        </span>
+      ) : (
+        "Not listed"
+      ),
+    ],
+    [
+      "Found by",
+      tracker(stream) ?? tagLabels(stream, "addon")[0] ?? "Not listed",
+    ],
+  ];
+  const change = (next: boolean) => {
+    setChanging(next);
+    // keep the panel's top in view when it swaps for a much taller one
+    requestAnimationFrame(() =>
+      panel.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }),
+    );
+  };
+  const mute = () => {
+    frame.current?.contentWindow?.postMessage(
+      JSON.stringify({
+        event: "command",
+        func: muted ? "unMute" : "mute",
+        args: [],
+      }),
+      YOUTUBE,
+    );
+    setMuted(!muted);
+  };
+  const meta = [
+    detail?.genres.slice(0, 2).join(" · "),
+    detail?.runtime ? runtimeLabel(detail.runtime) : "",
+  ].filter(Boolean);
+  return (
+    <article className="watch" aria-labelledby="watch-title">
+      <section className="watch-hero">
+        <img
+          className="watch-cover"
+          src={
+            movie.backdrop
+              ? `/api/image/w1280/${movie.backdrop}`
+              : `/api/image/w780/${movie.poster}`
+          }
+          alt=""
+        />
+        {trailer && (
+          <iframe
+            ref={frame}
+            className={`watch-trailer ${playing ? "on" : ""}`}
+            src={`${YOUTUBE}/embed/${trailer}?autoplay=1&mute=1&controls=0&playsinline=1&rel=0&disablekb=1&iv_load_policy=3&enablejsapi=1&origin=${encodeURIComponent(location.origin)}`}
+            title={`${movie.title} trailer`}
+            allow="autoplay; encrypted-media"
+            // YouTube refuses embeds without a referrer (error 153), and the
+            // app's own policy sends none
+            referrerPolicy="strict-origin-when-cross-origin"
+            tabIndex={-1}
+            aria-hidden="true"
+            // ask the player to report its state; see the listener above
+            onLoad={(event) =>
+              event.currentTarget.contentWindow?.postMessage(
+                JSON.stringify({
+                  event: "listening",
+                  id: 1,
+                  channel: "widget",
+                }),
+                YOUTUBE,
+              )
+            }
+          />
+        )}
+        <div className="watch-hero-copy">
+          <div className="watch-heading">
+            <h1 id="watch-title">
+              {detail?.logo ? (
+                <img src={`/api/image/w500/${detail.logo}`} alt={movie.title} />
+              ) : (
+                movie.title
+              )}
+            </h1>
+            <p className="watch-meta">
+              {movie.rating > 0 && (
+                <span className="watch-score">
+                  <Icon name="star" size={14} />
+                  {movie.rating.toFixed(1)}
+                </span>
+              )}
+              {movie.year && <span>{movie.year}</span>}
+              {meta.map((fact) => (
+                <span key={fact}>{fact}</span>
+              ))}
+              {detail?.certification && (
+                <span className="watch-cert">{detail.certification}</span>
+              )}
+            </p>
+          </div>
+          <div className="watch-hero-actions">
+            {trailer && (
+              <button
+                className="watch-round"
+                aria-label={muted ? "Unmute trailer" : "Mute trailer"}
+                title={muted ? "Unmute trailer" : "Mute trailer"}
+                onClick={mute}
+              >
+                <Icon name={muted ? "muted" : "sound"} size={18} />
+              </button>
+            )}
+            <button
+              className="watch-save"
+              aria-pressed={!!mark.watchlist}
+              onClick={() => {
+                const next = { ...mark, watchlist: !mark.watchlist };
+                setMark(next);
+                saveMark(userId, movie, next);
+              }}
+            >
+              <Icon name="bookmark" size={17} />
+              {mark.watchlist ? "Saved" : "Save"}
+            </button>
+          </div>
+        </div>
+      </section>
+      <div className="watch-body">
+        <div className="watch-about">
+          {movie.overview && <p className="watch-overview">{movie.overview}</p>}
+          {!!detail?.cast.length && (
+            <section aria-labelledby="watch-cast">
+              <h2 id="watch-cast" className="watch-label">
+                Cast
+              </h2>
+              <ul className="watch-cast">
+                {detail.cast.map((person) => (
+                  <li key={person.name}>
+                    {person.photo ? (
+                      <img
+                        src={`/api/image/w185/${person.photo}`}
+                        alt=""
+                        loading="lazy"
+                      />
+                    ) : (
+                      <span className="watch-initial" aria-hidden="true">
+                        {person.name[0]}
+                      </span>
+                    )}
+                    <strong>{person.name}</strong>
+                    {person.role && <span>{person.role}</span>}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {detail?.director && (
+            <p className="watch-director">
+              <span className="watch-label">Director</span>
+              {detail.director}
+            </p>
+          )}
+        </div>
+        <section
+          ref={panel}
+          className="watch-panel"
+          aria-label={changing ? "Change version" : "Your version"}
+        >
+          {changing ? (
+            <>
+              <header className="watch-panel-head">
+                <h2>Change version</h2>
+                <button
+                  className="watch-round small"
+                  aria-label="Keep this version"
+                  title="Keep this version"
+                  onClick={() => change(false)}
+                >
+                  <Icon name="close" size={15} />
+                </button>
+              </header>
+              <StreamsPanel
+                streams={streams}
+                fallback={movie.title}
+                prefs={prefs}
+                onPick={(next, name) => {
+                  setChoice({ stream: next, release: name });
+                  change(false);
+                }}
+              />
+            </>
+          ) : (
+            <>
+              <div className="watch-release">
+                <span className="watch-release-name" title={release}>
+                  {release}
+                </span>
+                {formats(stream).length > 0 && (
+                  <span className="movie-formats">
+                    {formats(stream).map((badge) => (
+                      <span key={badge}>{badge}</span>
+                    ))}
+                  </span>
+                )}
+                {streams.length > 1 && (
+                  <button className="watch-change" onClick={() => change(true)}>
+                    <Icon name="swap" size={15} />
+                    Change version
+                  </button>
+                )}
+              </div>
+              <div className="watch-actions">
+                <button
+                  className="watch-stream"
+                  disabled={busy}
+                  onClick={() => onStream(magnet)}
+                >
+                  <Icon name="play" size={17} />
+                  Stream
+                </button>
+                <button
+                  className="watch-button"
+                  disabled={busy}
+                  onClick={() => onDownload(magnet)}
+                >
+                  <Icon name="download" size={17} />
+                  Download
+                  {stream.bytes !== undefined && (
+                    <small>{bytes(stream.bytes)}</small>
+                  )}
+                </button>
+              </div>
+              <dl className="watch-facts">
+                {facts.map(([name, value]) => (
+                  <div key={name}>
+                    <dt>{name}</dt>
+                    <dd>{value}</dd>
+                  </div>
+                ))}
+              </dl>
+              <div className="watch-links">
+                <div className="watch-magnet">
+                  <Icon name="magnet" size={17} />
+                  <input
+                    readOnly
+                    value={magnet}
+                    aria-label="Magnet link"
+                    onFocus={(event) => event.currentTarget.select()}
+                  />
+                  <button
+                    onClick={() =>
+                      void navigator.clipboard
+                        ?.writeText(magnet)
+                        .then(() => setCopied(true))
+                        .catch(() => {
+                          // clipboard blocked: the field is selectable instead
+                        })
+                    }
+                  >
+                    {copied ? "Copied" : "Copy"}
+                  </button>
+                </div>
+                <button
+                  className="watch-button"
+                  disabled={busy}
+                  onClick={() => onTorrent(magnet)}
+                >
+                  <Icon name="download" size={17} />
+                  .torrent
+                </button>
+              </div>
+            </>
+          )}
+        </section>
+      </div>
+    </article>
   );
 }
 function Poster({

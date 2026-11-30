@@ -4752,8 +4752,10 @@ footer > span {
 
 /* ───────── Movie dialog ───────── */
 
-.movie-dialog {
-  /* a small cinema: the sheet stays dark in both themes, like a TV app */
+/* a small cinema: the sheet and the movie page stay dark in both themes,
+   like a TV app */
+.movie-dialog,
+.watch {
   color-scheme: dark;
   --ink-rgb: 245 245 247;
   --fill-ink: var(--text);
@@ -4769,6 +4771,8 @@ footer > span {
   --hairline: rgba(255, 255, 255, 0.08);
   --hover: rgba(255, 255, 255, 0.07);
   --menu-fill: #242427;
+}
+.movie-dialog {
   width: min(780px, calc(100vw - 32px));
   max-height: calc(100dvh - 48px);
   padding: 0;
@@ -5563,25 +5567,25 @@ footer > span {
   border-color: transparent;
 }
 /* on the poster material: filled glass capsules, sort as a segmented control */
-.movie-dialog .dd {
+:is(.movie-dialog, .watch) .dd {
   border-color: transparent;
   background: rgb(255 255 255 / 0.08);
 }
-.movie-dialog .dd:hover {
+:is(.movie-dialog, .watch) .dd:hover {
   border-color: transparent;
   background: rgb(255 255 255 / 0.13);
 }
-.movie-dialog .dd.set {
+:is(.movie-dialog, .watch) .dd.set {
   border-color: transparent;
   background: rgb(255 255 255 / 0.18);
 }
-.movie-dialog .dd.open {
+:is(.movie-dialog, .watch) .dd.open {
   border-color: transparent;
   background: rgb(255 255 255 / 0.2);
   color: var(--text);
 }
 /* menus are frosted glass too, not a flat grey box */
-.movie-dialog .dd-pop {
+:is(.movie-dialog, .watch) .dd-pop {
   border: 0;
   background: rgb(44 44 48 / 0.72);
   -webkit-backdrop-filter: blur(30px) saturate(1.8);
@@ -5592,19 +5596,19 @@ footer > span {
     0 24px 48px -16px rgb(0 0 0 / 0.6);
 }
 @media (prefers-reduced-transparency: reduce) {
-  .movie-dialog .dd-pop {
+  :is(.movie-dialog, .watch) .dd-pop {
     background: var(--menu-fill);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
 }
-.movie-dialog .movie-sort {
+:is(.movie-dialog, .watch) .movie-sort {
   gap: 0;
   padding: 2px;
   border-radius: 9px;
   background: rgb(255 255 255 / 0.08);
 }
-.movie-dialog .movie-sort button {
+:is(.movie-dialog, .watch) .movie-sort button {
   border: 0;
   border-radius: 7px;
 }
@@ -5667,6 +5671,7 @@ footer > span {
     0 12px 32px -14px rgb(0 0 0 / 0.5);
 }
 .movie-best {
+  position: relative;
   display: grid;
   justify-items: start;
   gap: 10px;
@@ -5717,18 +5722,53 @@ footer > span {
   color: var(--text);
   font-weight: 600;
 }
-.movie-best .movie-play {
-  margin-top: 4px;
-  border-radius: var(--pill);
+.movie-best h3 button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: start;
+  cursor: pointer;
+  text-underline-offset: 0.12em;
+  text-decoration-thickness: 2px;
+  -webkit-tap-highlight-color: transparent;
+}
+/* the title's hit area stretches over the whole card, so the card highlights
+   like an Other versions row */
+.movie-best h3 button::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 18px;
+  transition: background-color 250ms ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .movie-best h3 button:hover::after {
+    background: var(--hover);
+  }
+}
+.movie-best h3 button:active::after {
+  background: rgb(255 255 255 / 0.14);
+  transition: none;
+}
+.movie-best h3 button:focus-visible {
+  outline: none;
+}
+.movie-best h3 button:focus-visible::after {
+  outline: 2px solid var(--text);
+  outline-offset: -3px;
+}
+.movie-best h3 button:hover,
+.movie-best h3 button:focus-visible {
+  text-decoration-line: underline;
 }
 @media (prefers-reduced-transparency: reduce) {
   .movie-best,
   .movie-streams {
     background: #232326;
   }
-}
-.movie-best .movie-play:active {
-  transform: scale(0.96);
 }
 /* outlined format badges, the way Apple TV marks 4K and Dolby Vision */
 .movie-formats {
@@ -5858,6 +5898,11 @@ footer > span {
 .movie-version strong {
   font-size: 15px;
   font-weight: 500;
+  text-underline-offset: 0.15em;
+}
+.movie-streams button:hover strong,
+.movie-streams button:focus-visible strong {
+  text-decoration-line: underline;
 }
 .movie-version small {
   font-size: 13px;
@@ -5929,10 +5974,6 @@ footer > span {
   }
   .movie-best h3 {
     font-size: 24px;
-  }
-  .movie-best .movie-play {
-    justify-content: center;
-    width: 100%;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -6078,4 +6119,699 @@ footer > span {
   font-size: 18px;
   font-weight: 600;
   letter-spacing: -0.01em;
+}
+
+/* ───────── Movie page ───────── */
+
+/* a message scrolled to (see App) lands below the sticky topbar */
+.app-shell .message {
+  scroll-margin-top: 96px;
+}
+
+/* a picked stream's page: the trailer above, the film beside its release */
+.watch {
+  border-radius: var(--r-xl);
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: 0 30px 80px -40px rgb(0 0 0 / 0.6);
+}
+.watch-hero {
+  position: relative;
+  /* the trailer sizes itself against the hero, like object-fit: cover */
+  container-type: size;
+  height: clamp(440px, 64vh, 640px);
+  overflow: hidden;
+  border-radius: var(--r-xl) var(--r-xl) 0 0;
+  isolation: isolate;
+  color: #fff;
+}
+.watch-cover,
+.watch-trailer {
+  position: absolute;
+  z-index: -2;
+}
+.watch-cover {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 30%;
+}
+.watch-trailer {
+  top: 50%;
+  left: 50%;
+  width: max(100cqw, 177.78cqh);
+  height: max(100cqh, 56.25cqw);
+  border: 0;
+  /* a little larger than the frame, so YouTube's edges fall outside it */
+  translate: -50% -50%;
+  scale: 1.12;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 1.2s var(--ease);
+}
+.watch-trailer.on {
+  opacity: 1;
+}
+/* a shade from the left under the title, and the fade into the page */
+.watch-hero::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    linear-gradient(90deg, rgb(22 22 24 / 0.75) 0%, rgb(22 22 24 / 0.3) 40%, transparent 65%),
+    linear-gradient(0deg, var(--bg) 0%, rgb(22 22 24 / 0.55) 30%, transparent 58%);
+}
+.watch-hero-copy {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 0 clamp(20px, 4vw, 48px) 36px;
+}
+.watch-heading {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 16px;
+  min-width: 0;
+  flex: 1 1 340px;
+}
+.watch-heading h1 {
+  margin: 0;
+  font-size: clamp(40px, 6vw, 80px);
+  font-weight: 700;
+  line-height: 0.95;
+  letter-spacing: -0.04em;
+  text-wrap: balance;
+  text-shadow: 0 2px 40px rgb(0 0 0 / 0.5);
+}
+.watch-heading h1 img {
+  display: block;
+  width: auto;
+  max-width: min(440px, 100%);
+  max-height: 150px;
+  object-fit: contain;
+  object-position: left bottom;
+  filter: drop-shadow(0 2px 24px rgb(0 0 0 / 0.45));
+}
+.watch-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 500;
+  color: rgb(255 255 255 / 0.88);
+  font-variant-numeric: tabular-nums;
+}
+.watch-score {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #fff;
+  font-weight: 600;
+}
+.watch-score svg {
+  color: #e8c35a;
+  fill: currentColor;
+}
+.watch-cert {
+  padding: 2px 7px;
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.45);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.watch-hero-actions {
+  display: flex;
+  gap: 10px;
+}
+.watch-round,
+.watch-save {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 44px;
+  border: 0;
+  border-radius: var(--pill);
+  color: #fff;
+  background: rgb(22 22 24 / 0.5);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.18);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color 200ms ease,
+    transform 160ms var(--ease);
+  -webkit-tap-highlight-color: transparent;
+}
+.watch-round {
+  width: 44px;
+}
+.watch-round.small {
+  width: 36px;
+  height: 36px;
+  background: rgb(255 255 255 / 0.08);
+}
+.watch-save {
+  padding: 0 18px 0 14px;
+}
+.watch-save[aria-pressed="true"] {
+  color: var(--accent);
+}
+.watch-save[aria-pressed="true"] svg {
+  fill: currentColor;
+}
+/* lines up with the title above, edge to edge with the hero */
+.watch-body {
+  padding: 32px clamp(20px, 4vw, 48px) 56px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 48px;
+}
+.watch-about {
+  flex: 1 1 360px;
+  max-width: 560px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+.watch-overview {
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.65;
+  color: rgb(235 235 245 / 0.82);
+}
+.watch-label {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+.watch-cast {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+}
+.watch-cast li {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--hairline);
+}
+.watch-cast img,
+.watch-initial {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: rgb(255 255 255 / 0.08);
+}
+.watch-initial {
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.watch-cast strong {
+  font-size: 15px;
+  font-weight: 500;
+}
+.watch-cast span:not(.watch-initial) {
+  font-size: 14px;
+  color: var(--text-2);
+  text-align: right;
+}
+.watch-director {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  margin: 0;
+  font-size: 15px;
+}
+.watch-panel {
+  flex: 999 1 540px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 24px;
+  border-radius: 22px;
+  background: #1c1c1f;
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.1);
+  /* clears the sticky topbar when it scrolls itself into view */
+  scroll-margin-top: 96px;
+}
+.watch-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.watch-panel-head h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.watch-release {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+}
+.watch-release-name {
+  flex: 1 1 240px;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 14px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.watch-change {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 14px 0 12px;
+  border: 0;
+  border-radius: var(--pill);
+  background: rgb(255 255 255 / 0.08);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 200ms ease;
+}
+.watch-actions,
+.watch-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.watch-stream,
+.watch-button {
+  flex: 1 1 180px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  height: 48px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 14px;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color 200ms ease,
+    transform 160ms var(--ease);
+  -webkit-tap-highlight-color: transparent;
+}
+.watch-stream {
+  background: #f5f5f7;
+  color: #111113;
+  font-weight: 600;
+}
+.watch-stream svg {
+  fill: currentColor;
+}
+.watch-button {
+  background: rgb(255 255 255 / 0.08);
+  color: var(--text);
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.12);
+}
+.watch-links .watch-button {
+  flex: 1 1 140px;
+}
+.watch-button small {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--text-2);
+}
+.watch-stream:disabled,
+.watch-button:disabled {
+  opacity: 0.5;
+  cursor: progress;
+}
+.watch-round:active,
+.watch-save:active,
+.watch-stream:active:not(:disabled),
+.watch-button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.watch-facts {
+  margin: 0;
+}
+.watch-facts > div {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  gap: 16px;
+  padding: 12px 0;
+  border-top: 1px solid var(--hairline);
+  font-size: 14px;
+}
+.watch-facts dt {
+  color: var(--text-2);
+}
+.watch-facts dd {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.watch-seeds {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.watch-magnet {
+  flex: 999 1 260px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 48px;
+  padding: 0 6px 0 14px;
+  border-radius: 14px;
+  background: #111113;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1);
+  color: var(--text-2);
+}
+.watch-magnet:focus-within {
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.3);
+}
+.watch-magnet svg {
+  flex: none;
+}
+.watch-magnet input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+.watch-magnet button {
+  height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 0.1);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 200ms ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .watch-round:hover,
+  .watch-save:hover {
+    background: rgb(22 22 24 / 0.7);
+  }
+  .watch-round.small:hover,
+  .watch-change:hover,
+  .watch-button:hover:not(:disabled),
+  .watch-magnet button:hover {
+    background: rgb(255 255 255 / 0.15);
+  }
+  .watch-stream:hover:not(:disabled) {
+    background: #fff;
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .watch-round,
+  .watch-save {
+    background: #26262a;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+@media (max-width: 760px) {
+  .watch {
+    border-radius: var(--r-lg);
+  }
+  .watch-hero {
+    height: 420px;
+    border-radius: var(--r-lg) var(--r-lg) 0 0;
+  }
+  .watch-hero-copy {
+    padding-bottom: 24px;
+  }
+  .watch-body {
+    gap: 32px;
+    padding-top: 24px;
+  }
+  .watch-panel {
+    padding: 18px;
+  }
+  .watch-facts > div {
+    grid-template-columns: 90px minmax(0, 1fr);
+  }
+}
+
+/* full screen: the page is the screen's ground, edge to edge, and the
+   topbar and sidebar float over the trailer like a TV app's chrome */
+:root:has(.watch),
+:root:has(.watch) body,
+:root[data-theme]:has(.watch),
+:root[data-theme]:has(.watch) body,
+:root .app-shell:has(.watch)::before {
+  background: #161618;
+}
+.app-shell:has(.watch) main {
+  margin: 0;
+  padding: 0;
+}
+/* the page slides up under the topbar (16px above it, 60px tall) */
+.app-shell:has(.watch) .topbar {
+  margin-bottom: -76px;
+}
+/* the clear glass needs light ink over the film in the light theme too */
+.app-shell:has(.watch) .topbar {
+  --text: #f7f2f0;
+  --text-2: rgba(247, 242, 240, 0.8);
+  --text-3: rgba(247, 242, 240, 0.66);
+  color: var(--text);
+}
+.app-shell:has(.watch) .topbar .liquid-glass {
+  background-color: rgba(18, 18, 20, 0.3);
+}
+.app-shell:has(.watch) footer {
+  margin: 0;
+  color: rgba(235, 235, 245, 0.5);
+  border-color: rgba(255, 255, 255, 0.08);
+}
+/* messages float below the topbar instead of pushing the film down */
+.app-shell:has(.watch) main > .message {
+  position: fixed;
+  top: 92px;
+  left: 112px;
+  right: 16px;
+  z-index: 25;
+  margin: 0;
+}
+/* over moving film the glass can't be clear: a solid dark pane, light ink */
+.app-shell:has(.watch) main > .message {
+  background: rgb(36 36 40 / 0.94);
+  box-shadow:
+    inset 0 0 0 0.5px rgb(255 255 255 / 0.14),
+    0 20px 40px -16px rgb(0 0 0 / 0.6);
+  color: #f5f5f7;
+  --text: #f5f5f7;
+  --text-3: rgba(235, 235, 245, 0.6);
+}
+.app-shell:has(.watch) main > .message.error {
+  color: #ffaaa4;
+}
+.watch {
+  /* out from under the sidebar's lane to the screen's left edge */
+  --rail: 96px;
+  --gutter: clamp(20px, 4vw, 48px);
+  margin-left: calc(-1 * var(--rail));
+  border-radius: 0;
+  box-shadow: none;
+}
+.watch-hero {
+  height: clamp(560px, 92vh, 980px);
+  border-radius: 0;
+}
+/* a shade at the top for the topbar, beside the left and bottom ones */
+.watch-hero::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: -1;
+  height: 180px;
+  background: linear-gradient(180deg, rgb(22 22 24 / 0.6), transparent);
+  pointer-events: none;
+}
+.watch-hero-copy,
+.watch-body {
+  padding-left: calc(var(--rail) + var(--gutter));
+  padding-right: var(--gutter);
+}
+.watch-hero-copy {
+  padding-bottom: 56px;
+}
+@media (max-width: 760px) {
+  /* the rail is a dock at the bottom here, and the topbar sits in the flow
+     (12px above it, 56px tall) */
+  .watch {
+    --rail: 0px;
+    margin-left: 0;
+    border-radius: 0;
+  }
+  .app-shell:has(.watch) .topbar {
+    margin-bottom: -68px;
+  }
+  .app-shell:has(.watch) main > .message {
+    top: 80px;
+    left: 12px;
+    right: 12px;
+  }
+  .watch-hero {
+    height: 560px;
+    border-radius: 0;
+  }
+  .watch-hero-copy {
+    padding-bottom: 28px;
+  }
+}
+
+/* the page arrives top to bottom, as one wave: the still settles, the title
+   rises, then each thing below it a little later and a little less. One
+   entrance: the main's own page-in steps aside here. */
+.app-shell main:has(.watch) {
+  animation: none;
+}
+.watch-cover {
+  animation: watch-settle 1100ms var(--ease) both;
+}
+.watch-heading h1,
+.watch-meta,
+.watch-hero-actions,
+.watch-about,
+.watch-panel {
+  animation: watch-rise var(--dur, 520ms) var(--ease) var(--at, 0ms) both;
+}
+/* gaps shrink as the wave goes down, and so does the travel */
+.watch-heading h1 {
+  --at: 120ms;
+  --dur: 680ms;
+  --rise: 16px;
+}
+.watch-meta {
+  --at: 220ms;
+  --rise: 10px;
+}
+.watch-hero-actions {
+  --at: 280ms;
+  --rise: 6px;
+}
+.watch-about {
+  --at: 340ms;
+  --rise: 14px;
+}
+.watch-panel {
+  --at: 380ms;
+  --rise: 14px;
+}
+@keyframes watch-settle {
+  from {
+    opacity: 0;
+    scale: 1.04;
+  }
+}
+@keyframes watch-rise {
+  from {
+    opacity: 0;
+    translate: 0 var(--rise, 10px);
+  }
+}
+/* the global rule shortens durations but keeps delays, which would hold
+   each piece blank and then pop it in: no entrance at all instead */
+@media (prefers-reduced-motion: reduce) {
+  .watch-cover,
+  .watch-heading h1,
+  .watch-meta,
+  .watch-hero-actions,
+  .watch-about,
+  .watch-panel {
+    animation: none;
+  }
+}
+
+/* the movie sheet's details arrive with the same top-to-bottom wave, riding
+   on the sheet's own rise so the two read as one gesture. Only on opening:
+   coming back from the streams page keeps its slide (data-moved). */
+.movie-view.back:not([data-moved]) :is(
+    .movie-title,
+    .movie-actions,
+    .movie-body,
+    .movie-related
+  ) {
+  animation: watch-rise var(--dur, 460ms) var(--ease) var(--at, 0ms) both;
+}
+.movie-view.back:not([data-moved]) .movie-hero img {
+  animation: watch-settle 900ms var(--ease) both;
+}
+.movie-view.back:not([data-moved]) .movie-title {
+  --at: 80ms;
+  --dur: 560ms;
+  --rise: 14px;
+}
+.movie-view.back:not([data-moved]) .movie-actions {
+  --at: 150ms;
+  --rise: 8px;
+}
+.movie-view.back:not([data-moved]) .movie-body {
+  --at: 200ms;
+  --rise: 10px;
+}
+.movie-view.back:not([data-moved]) .movie-related {
+  --at: 240ms;
+  --rise: 10px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .movie-view.back:not([data-moved]) :is(
+      .movie-hero img,
+      .movie-title,
+      .movie-actions,
+      .movie-body,
+      .movie-related
+    ) {
+    animation: none;
+  }
 }
