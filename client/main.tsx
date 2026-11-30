@@ -58,9 +58,11 @@ type Page =
   | "downloads"
   | "settings"
   | "resource"
-  | "movie";
+  | "movie"
+  | "streams";
 const sections: Array<{ id: Page; label: string; icon: IconName }> = [
   { id: "open", label: "Open torrent", icon: "plus" },
+  { id: "streams", label: "Streams", icon: "play" },
   { id: "library", label: "Library", icon: "library" },
   { id: "favorites", label: "Watch list", icon: "bookmark" },
   { id: "downloads", label: "Downloads", icon: "download" },
@@ -70,6 +72,42 @@ const settingsSection: (typeof sections)[number] = {
   label: "Settings",
   icon: "settings",
 };
+// the address bar mirrors the page; the movie or torrent it shows rides in
+// history.state, so reload and back/forward bring it back without refetching.
+// ponytail: a pasted /movie/… link (no state) lands on the home page;
+// rebuild it from /api/movie/:id and /api/streams/:imdbId if links get shared
+interface Route {
+  page: Page;
+  watching?: Watching;
+  resource?: Resource;
+}
+const slug = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+function pathOf({ page, watching, resource }: Route) {
+  if (page === "movie" && watching)
+    return `/movie/${watching.movie.id}-${slug(watching.movie.title)}`;
+  if (page === "resource" && resource)
+    return `/torrent/${encodeURIComponent(resource.id)}`;
+  return page === "open" ? "/" : `/${page}`;
+}
+function currentRoute(): Route {
+  const saved = history.state as Route | null;
+  if (
+    saved?.page &&
+    (saved.page !== "movie" || saved.watching) &&
+    (saved.page !== "resource" || saved.resource)
+  )
+    return saved;
+  const name = location.pathname.slice(1);
+  return {
+    page:
+      [...sections, settingsSection].find((item) => item.id === name)?.id ??
+      "open",
+  };
+}
 const limitLabels: Record<string, string> = {
   streams: "Stream limit",
   downloads: "Download limit",
@@ -122,18 +160,24 @@ function Clock() {
 function App() {
   const [session, setSessionState] = useState<Session | null>(null);
   const [booting, setBooting] = useState(true);
-  const [page, setPage] = useState<Page>("open");
+  const [route] = useState(currentRoute);
+  const [page, setPage] = useState<Page>(route.page);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [library, setLibrary] = useState<LibraryEntry[]>([]);
-  const [resource, setResource] = useState<Resource | null>(null);
-  const [selected, setSelected] = useState<TorrentFile | null>(null);
+  const [resource, setResource] = useState<Resource | null>(
+    route.resource ?? null,
+  );
+  // what the Streams tab plays; it outlives tab switches
+  const [now, setNow] = useState<NowPlaying | null>(null);
   const [busy, setBusy] = useState(false);
   const [busyMessage, setBusyMessage] = useState("");
   const [health, setHealth] = useState<Health | null>(null);
   const [storage, setStorage] = useState<Storage | null>(null);
   const [downloads, setDownloads] = useState<DownloadItem[]>([]);
-  const [watching, setWatching] = useState<Watching | null>(null);
+  const [watching, setWatching] = useState<Watching | null>(
+    route.watching ?? null,
+  );
   const operation = useRef<AbortController | null>(null);
   const currentEntry = library.find(
     (entry) => entry.resourceId === resource?.id,
@@ -209,10 +253,58 @@ function App() {
       setError(message(e));
     }
   }
-  function navigate(next: Page) {
+  // the first entry gets its state too, and a stateless /movie/… becomes /
+  useEffect(() => {
+    history.replaceState(route, "", pathOf(route));
+    const restore = () => {
+      const back = currentRoute();
+      if (back.watching) setWatching(back.watching);
+      if (back.resource) setResource(back.resource);
+      setPage(back.page);
+      setError("");
+    };
+    window.addEventListener("popstate", restore);
+    return () => window.removeEventListener("popstate", restore);
+  }, [route]);
+  function navigate(next: Page, data: Omit<Route, "page"> = {}) {
     setPage(next);
     setError("");
-    setSelected(null);
+    const state = { page: next, ...data };
+    const path = pathOf(state);
+    try {
+      // the same page again replaces, so the sidebar doesn't stack history
+      if (path === location.pathname) history.replaceState(state, "", path);
+      else history.pushState(state, "", path);
+    } catch {
+      // state too big to keep (a huge streams list): the URL just stays put
+    }
+  }
+  /** plays a file on the Streams tab; `movie` remembers its artwork there */
+  function play(resource: Resource, file: TorrentFile, movie?: DiscoverItem) {
+    if (movie && session) saveArt(session.user.id, resource.id, movie);
+    setNow({ resource, file });
+    navigate("streams");
+    window.scrollTo({ top: 0 });
+  }
+  // from history: the torrent again, at the file it was left on
+  async function resume(entry: LibraryEntry) {
+    setBusy(true);
+    setBusyMessage("Opening torrent…");
+    setError("");
+    try {
+      const value = await api<Resource>(
+        `/api/torrents/${encodeURIComponent(entry.resourceId)}`,
+      );
+      const file =
+        value.files.find((item) => item.id === entry.progress?.fileId) ??
+        largestVideo(value);
+      if (!file) throw new Error("This torrent has no video to play.");
+      play(value, file);
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setBusy(false);
+    }
   }
   async function openResource(id: string) {
     setBusy(true);
@@ -227,8 +319,7 @@ function App() {
         operation.current.signal,
       );
       setResource(value);
-      setSelected(null);
-      setPage("resource");
+      navigate("resource", { resource: value });
     } catch (e) {
       setError(message(e));
     } finally {
@@ -264,8 +355,7 @@ function App() {
       );
       if (!stay) {
         setResource(value);
-        setSelected(null);
-        setPage("resource");
+        navigate("resource", { resource: value });
       }
       await loadLibrary();
       return value;
@@ -277,13 +367,16 @@ function App() {
   }
   function watch(pick: Watching) {
     setWatching(pick);
-    navigate("movie");
+    navigate("movie", { watching: pick });
     window.scrollTo({ top: 0 });
   }
   // the movie page's buttons: each resolves the picked torrent first
   async function streamMovie(magnet: string) {
-    const value = await submit(magnet);
-    if (value) setSelected(largestVideo(value) ?? null);
+    const value = await submit(magnet, undefined, true);
+    if (!value) return;
+    const file = largestVideo(value);
+    if (file) play(value, file, watching?.movie);
+    else setError("This torrent has no video to stream.");
   }
   async function downloadMovie(magnet: string) {
     const value = await submit(magnet, undefined, true);
@@ -312,8 +405,7 @@ function App() {
     await loadLibrary();
     setNotice("Saved to your library.");
   }
-  async function progress(value: Progress) {
-    if (!resource) return;
+  async function progress(value: Progress, resource: Resource) {
     try {
       let entry = library.find((item) => item.resourceId === resource.id);
       if (!entry) {
@@ -335,7 +427,10 @@ function App() {
         });
         setLibrary((items) =>
           items.map((item) =>
-            item.id === entry!.id ? { ...item, progress: value } : item,
+            // the server bumps updatedAt too; history is ordered by it
+            item.id === entry!.id
+              ? { ...item, progress: value, updatedAt: new Date().toISOString() }
+              : item,
           ),
         );
       }
@@ -471,7 +566,7 @@ function App() {
       setSessionState(null);
       setLibrary([]);
       setResource(null);
-      setSelected(null);
+      setNow(null);
     });
 
   return (
@@ -479,7 +574,7 @@ function App() {
       // a playing video gets the page to itself: the page scrolls normally
       // the open page scrolls like a catalogue, settings outgrew one screen;
       // the others hold to one screen
-      className={`app-shell ${page === "open" || page === "library" || page === "favorites" || page === "settings" || page === "movie" || (page === "resource" && selected) ? "" : "fit"}`}
+      className={`app-shell ${page === "open" || page === "library" || page === "favorites" || page === "settings" || page === "movie" || page === "streams" ? "" : "fit"}`}
     >
       <aside className="sidebar">
         <nav aria-label="Main navigation">
@@ -655,6 +750,36 @@ function App() {
               onTorrent={(magnet) => void torrentFile(magnet)}
             />
           )}
+          {page === "streams" && (
+            <StreamsPage
+              userId={session.user.id}
+              now={now}
+              library={library}
+              onProgress={(value, playing) => void progress(value, playing)}
+              onClose={() => setNow(null)}
+              onFiles={(playing) => {
+                setResource(playing);
+                navigate("resource", { resource: playing });
+              }}
+              onResume={(entry) => void resume(entry)}
+              onRemove={(entry) =>
+                void perform(async () => {
+                  // a starred torrent stays starred; only its place is forgotten
+                  await api(
+                    `/api/library/${encodeURIComponent(entry.id)}`,
+                    entry.favorite
+                      ? {
+                          method: "PATCH",
+                          body: JSON.stringify({ progress: null }),
+                        }
+                      : { method: "DELETE" },
+                  );
+                  await loadLibrary();
+                  setNotice("Removed from your history.");
+                })
+              }
+            />
+          )}
           {page === "resource" && resource && (
             <>
               <div className="page-heading compact-heading resource-heading">
@@ -688,24 +813,12 @@ function App() {
                   </button>
                 </div>
               </div>
-              {selected && (
-                <Suspense
-                  fallback={<p className="muted">Loading media player…</p>}
-                >
-                  <Player
-                    key={`${resource.id}:${selected.id}`}
-                    resource={resource}
-                    file={selected}
-                    resume={currentEntry?.progress}
-                    onProgress={(value) => void progress(value)}
-                    onClose={() => setSelected(null)}
-                  />
-                </Suspense>
-              )}
               <FileBrowser
                 resource={resource}
-                selected={selected?.id}
-                onPlay={setSelected}
+                selected={
+                  now?.resource.id === resource.id ? now.file.id : undefined
+                }
+                onPlay={(file) => play(resource, file)}
                 onDownload={download}
               />
               <div className="resource-management">
@@ -724,9 +837,9 @@ function App() {
                         `/api/torrents/${encodeURIComponent(resource.id)}`,
                         { method: "DELETE" },
                       );
-                      setSelected(null);
+                      if (now?.resource.id === resource.id) setNow(null);
                       setResource(null);
-                      setPage("open");
+                      navigate("open");
                       await loadLibrary();
                       setNotice(
                         "Torrent removed from your workspace. Shared cached data is managed by the server.",
@@ -3267,6 +3380,34 @@ interface Watching {
 }
 const magnetOf = (stream: MovieStream, release: string) =>
   `magnet:?xt=urn:btih:${stream.infoHash}&dn=${encodeURIComponent(release)}`;
+/** a file on the Streams tab */
+interface NowPlaying {
+  resource: Resource;
+  file: TorrentFile;
+}
+// the film a torrent was streamed for, so history shows its poster, kept
+// per account in this browser like the marks
+const artKey = (userId: string) => `torrently.art.${userId}`;
+function loadArt(userId: string): Record<string, DiscoverItem> {
+  try {
+    const saved = JSON.parse(localStorage.getItem(artKey(userId)) ?? "{}");
+    return saved && typeof saved === "object" && !Array.isArray(saved)
+      ? saved
+      : {};
+  } catch {
+    return {};
+  }
+}
+function saveArt(userId: string, resourceId: string, movie: DiscoverItem) {
+  try {
+    localStorage.setItem(
+      artKey(userId),
+      JSON.stringify({ ...loadArt(userId), [resourceId]: movie }),
+    );
+  } catch {
+    // storage blocked: history falls back to the torrent name
+  }
+}
 // the film itself, past samples and extras
 const largestVideo = (resource: Resource) =>
   resource.files
@@ -4662,6 +4803,221 @@ function MoviePage({
         </section>
       </div>
     </article>
+  );
+}
+// how long ago, the way a history reads: a time today, a weekday this week
+function playedAt(iso: string) {
+  const at = new Date(iso);
+  const days = Math.round(
+    (new Date().setHours(0, 0, 0, 0) - new Date(iso).setHours(0, 0, 0, 0)) /
+      86400000,
+  );
+  const time = at.toLocaleTimeString(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+  if (days === 0) return `Today, ${time}`;
+  if (days === 1) return `Yesterday, ${time}`;
+  if (days < 7) return at.toLocaleDateString(undefined, { weekday: "long" });
+  return at.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+const minutesLeft = ({ position, duration }: Progress) =>
+  Math.max(1, Math.round((duration - position) / 60));
+// what is playing now, what was left part-way, and everything watched
+function StreamsPage({
+  userId,
+  now,
+  library,
+  onProgress,
+  onClose,
+  onFiles,
+  onResume,
+  onRemove,
+}: {
+  userId: string;
+  now: NowPlaying | null;
+  library: LibraryEntry[];
+  onProgress: (value: Progress, resource: Resource) => void;
+  onClose: () => void;
+  onFiles: (resource: Resource) => void;
+  onResume: (entry: LibraryEntry) => void;
+  onRemove: (entry: LibraryEntry) => void;
+}) {
+  // read on every render: a Stream from the movie page writes to it
+  const art = loadArt(userId);
+  const watched = library
+    .filter((entry) => entry.progress)
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  // started, not finished, and not the one already on screen
+  const unfinished = watched.filter((entry) => {
+    const { position, duration } = entry.progress!;
+    return (
+      position / duration > 0.02 &&
+      position / duration < 0.95 &&
+      entry.resourceId !== now?.resource.id
+    );
+  });
+  const title = (entry: LibraryEntry) =>
+    art[entry.resourceId]?.title ?? entry.name;
+  const playing = now ? art[now.resource.id] : undefined;
+  return (
+    <div className="streams">
+      <div className="page-heading compact-heading">
+        <h1>Streams</h1>
+        <p>What is playing, and everything you have watched.</p>
+      </div>
+      {now ? (
+        <section className="streams-now" aria-labelledby="streams-now">
+          <header className="streams-now-head">
+            {playing && (
+              <img src={`/api/image/w185/${playing.poster}`} alt="" />
+            )}
+            <div>
+              <p>Now playing</p>
+              <h2 id="streams-now">{playing?.title ?? now.resource.name}</h2>
+              {playing?.year && <small>{playing.year}</small>}
+            </div>
+            <button className="button" onClick={() => onFiles(now.resource)}>
+              <Icon name="folder" size={17} />
+              All files
+            </button>
+          </header>
+          <Suspense fallback={<p className="muted">Loading media player…</p>}>
+            <Player
+              key={`${now.resource.id}:${now.file.id}`}
+              resource={now.resource}
+              file={now.file}
+              resume={
+                library.find((entry) => entry.resourceId === now.resource.id)
+                  ?.progress
+              }
+              onProgress={(value) => onProgress(value, now.resource)}
+              onClose={onClose}
+            />
+          </Suspense>
+        </section>
+      ) : (
+        <Empty
+          icon="play"
+          title="Nothing playing"
+          detail="Pick a movie and press Stream, or carry on with something below."
+          compact
+        />
+      )}
+      {unfinished.length > 0 && (
+        <section aria-labelledby="streams-continue">
+          <h2 id="streams-continue" className="watch-heading">
+            Continue watching
+          </h2>
+          <div className="streams-continue">
+            {unfinished.slice(0, 8).map((entry) => {
+              const movie = art[entry.resourceId];
+              const { position, duration } = entry.progress!;
+              return (
+                <button
+                  key={entry.id}
+                  className="continue-card"
+                  onClick={() => onResume(entry)}
+                >
+                  <span className="continue-art">
+                    {movie ? (
+                      <img
+                        src={
+                          movie.backdrop
+                            ? `/api/image/w780/${movie.backdrop}`
+                            : `/api/image/w342/${movie.poster}`
+                        }
+                        alt=""
+                        loading="lazy"
+                      />
+                    ) : (
+                      <Icon name="video" size={28} />
+                    )}
+                    <span className="continue-play" aria-hidden="true">
+                      <Icon name="play" size={18} />
+                    </span>
+                    <progress
+                      max={duration}
+                      value={position}
+                      aria-label="Playback progress"
+                    />
+                  </span>
+                  <strong>{title(entry)}</strong>
+                  <small>
+                    Resume at {resumeAt(position)}
+                    <span className="dot-divider">·</span>
+                    {minutesLeft(entry.progress!)} min left
+                  </small>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
+      <section aria-labelledby="streams-history">
+        <h2 id="streams-history" className="watch-heading">
+          History
+        </h2>
+        {watched.length ? (
+          <div className="library-list">
+            {watched.map((entry) => {
+              const movie = art[entry.resourceId];
+              const { position, duration } = entry.progress!;
+              return (
+                <div className="library-row" key={entry.id}>
+                  {movie ? (
+                    <img
+                      className="history-poster"
+                      src={`/api/image/w185/${movie.poster}`}
+                      alt=""
+                      loading="lazy"
+                    />
+                  ) : (
+                    <span className="library-file-icon">
+                      <Icon name="video" size={21} />
+                    </span>
+                  )}
+                  <button
+                    className="library-open"
+                    title={entry.name}
+                    onClick={() => onResume(entry)}
+                  >
+                    <strong>{title(entry)}</strong>
+                    <small>
+                      {playedAt(entry.updatedAt)}
+                      <span className="dot-divider">·</span>
+                      {position / duration >= 0.95
+                        ? "Watched"
+                        : `Resume at ${resumeAt(position)}`}
+                    </small>
+                    <progress
+                      max={duration}
+                      value={position}
+                      aria-label="Playback progress"
+                    />
+                  </button>
+                  <button
+                    className="icon-button"
+                    aria-label={`Remove ${title(entry)} from history`}
+                    title="Remove from history"
+                    onClick={() => onRemove(entry)}
+                  >
+                    <Icon name="close" size={17} />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <Empty
+            icon="video"
+            title="No history yet"
+            detail="Everything you stream shows up here, with where you left off."
+            compact
+          />
+        )}
+      </section>
+    </div>
   );
 }
 function Poster({

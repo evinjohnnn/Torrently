@@ -308,6 +308,21 @@ test("library favorite and validated playback progress persist in PostgreSQL", a
       .rows.length,
     1,
   );
+  // a favourite-only PATCH keeps the position; null forgets it, star kept
+  await request(`/api/library/${libraryId}`, "PATCH", { favorite: true });
+  assert.equal(
+    (await db.query("SELECT progress FROM library WHERE id=$1", [libraryId]))
+      .rows[0].progress.position,
+    12,
+  );
+  await request(`/api/library/${libraryId}`, "PATCH", { progress: null });
+  const cleared = (
+    await db.query("SELECT favorite,progress FROM library WHERE id=$1", [
+      libraryId,
+    ])
+  ).rows[0];
+  assert.equal(cleared.progress, null);
+  assert.equal(cleared.favorite, true);
 });
 test("other accounts cannot read resources, change library or reuse media tickets", async () => {
   const adminCookie = cookie,

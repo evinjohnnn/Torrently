@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Hls from "hls.js";
 import {
   api,
@@ -60,6 +60,11 @@ export function Player({
   const lastSave = useRef(0);
   const progressRef = useRef(onProgress);
   progressRef.current = onProgress;
+  // leaving the page (another tab, another film) keeps the exact position;
+  // a layout cleanup runs while the video element is still attached
+  const saveRef = useRef(save);
+  saveRef.current = save;
+  useLayoutEffect(() => () => saveRef.current(true), []);
 
   useEffect(() => {
     const cancel = new AbortController();

@@ -790,7 +790,8 @@ export function createApp(config: Config, db: DB) {
     const body = z
         .object({
           favorite: z.boolean().optional(),
-          progress: progress.optional(),
+          // null forgets the position: the entry leaves the watch history
+          progress: progress.nullable().optional(),
         })
         .strict()
         .parse(req.body),
@@ -812,12 +813,13 @@ export function createApp(config: Config, db: DB) {
         "Playback file does not belong to this torrent.",
       );
     const result = await db.query(
-      'UPDATE library SET favorite=COALESCE($1,favorite),progress=COALESCE($2::jsonb,progress),updated_at=now() WHERE id=$3 AND user_id=$4 RETURNING id,resource_id AS "resourceId",name,favorite,updated_at AS "updatedAt",progress',
+      'UPDATE library SET favorite=COALESCE($1,favorite),progress=CASE WHEN $5 THEN $2::jsonb ELSE progress END,updated_at=now() WHERE id=$3 AND user_id=$4 RETURNING id,resource_id AS "resourceId",name,favorite,updated_at AS "updatedAt",progress',
       [
         body.favorite ?? null,
         body.progress ? JSON.stringify(body.progress) : null,
         req.params.itemId,
         user.id,
+        body.progress !== undefined,
       ],
     );
     ok(res, result.rows[0]);

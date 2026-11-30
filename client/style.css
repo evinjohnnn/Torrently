@@ -6815,3 +6815,180 @@ footer > span {
     animation: none;
   }
 }
+
+/* ───────── Streams ───────── */
+
+/* what is playing, what was left part-way, and the watch history */
+.streams {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.streams-now-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.streams-now-head img {
+  width: 52px;
+  aspect-ratio: 2 / 3;
+  object-fit: cover;
+  border-radius: 10px;
+  box-shadow: 0 8px 20px -10px rgb(0 0 0 / 0.5);
+}
+.streams-now-head > div {
+  flex: 1;
+  min-width: 0;
+}
+.streams-now-head p {
+  margin: 0 0 4px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+.streams-now-head h2 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.streams-now-head small {
+  color: var(--text-2);
+  font-size: 14px;
+}
+/* continue watching: wide stills with how far along each is */
+.streams-continue {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 18px;
+}
+.continue-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.continue-art {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 9;
+  margin-bottom: 6px;
+  overflow: hidden;
+  border-radius: var(--r-md);
+  background: var(--well);
+  color: var(--text-2);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.continue-art img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: scale 400ms var(--ease);
+}
+.continue-play {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: rgb(22 22 24 / 0.55);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  color: #fff;
+  opacity: 0;
+  scale: 0.9;
+  transition:
+    opacity 200ms ease,
+    scale 200ms var(--ease);
+}
+.continue-play svg {
+  fill: currentColor;
+}
+.continue-art progress {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 10px;
+  width: auto;
+  height: 4px;
+  appearance: none;
+  border: 0;
+  border-radius: 4px;
+  background: rgb(255 255 255 / 0.3);
+  overflow: hidden;
+}
+.continue-art progress::-webkit-progress-bar {
+  background: rgb(255 255 255 / 0.3);
+}
+.continue-art progress::-webkit-progress-value {
+  background: #fff;
+  border-radius: 4px;
+}
+.continue-art progress::-moz-progress-bar {
+  background: #fff;
+  border-radius: 4px;
+}
+.continue-card strong {
+  font-size: 15px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.continue-card small {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-2);
+}
+.continue-card:active .continue-art {
+  transform: scale(0.98);
+}
+.continue-card:focus-visible {
+  outline: none;
+}
+.continue-card:focus-visible .continue-art {
+  outline: 2px solid var(--text);
+  outline-offset: 3px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .continue-card:hover .continue-art img {
+    scale: 1.04;
+  }
+  .continue-card:hover .continue-play {
+    opacity: 1;
+    scale: 1;
+  }
+}
+/* the film's poster stands in for the history row's file icon */
+.history-poster {
+  width: 46px;
+  aspect-ratio: 2 / 3;
+  flex-shrink: 0;
+  object-fit: cover;
+  border-radius: 8px;
+  background: var(--well);
+}
+/* on the phone dock, Streams sits right of the Open button */
+@media (max-width: 760px) {
+  .sidebar nav .nav-streams {
+    order: 2;
+  }
+}
