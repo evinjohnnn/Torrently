@@ -1122,7 +1122,7 @@ main {
 :root[data-theme="dark"] .poster-drift::after {
   background: radial-gradient(
     46vw 40svh at 50% 46svh,
-    rgb(41 47 66 / 0.78),
+    rgb(0 0 0 / 0.78),
     transparent
   );
 }
@@ -1641,9 +1641,9 @@ main {
   inset: 0;
   z-index: -1;
   background:
-    linear-gradient(90deg, rgb(41 47 66 / 0.9) 0%, rgb(41 47 66 / 0.45) 38%, transparent 68%),
-    linear-gradient(0deg, var(--bg) 0%, rgb(41 47 66 / 0.6) 18%, transparent 42%),
-    linear-gradient(180deg, rgb(41 47 66 / 0.5), transparent 20%);
+    linear-gradient(90deg, rgb(0 0 0 / 0.9) 0%, rgb(0 0 0 / 0.45) 38%, transparent 68%),
+    linear-gradient(0deg, var(--bg) 0%, rgb(0 0 0 / 0.6) 18%, transparent 42%),
+    linear-gradient(180deg, rgb(0 0 0 / 0.5), transparent 20%);
 }
 .hero-copy {
   display: flex;
@@ -1925,7 +1925,7 @@ main {
 .browse-bar .dd-pop {
   width: 240px;
   border: 0;
-  background: rgb(30 34 48 / 0.78);
+  background: rgb(28 28 30 / 0.78);
   -webkit-backdrop-filter: blur(30px) saturate(1.8);
   backdrop-filter: blur(30px) saturate(1.8);
   box-shadow:
@@ -2426,8 +2426,8 @@ main {
   }
   .hero::after {
     background:
-      linear-gradient(0deg, var(--bg) 0%, rgb(41 47 66 / 0.75) 28%, rgb(41 47 66 / 0.25) 52%, transparent 70%),
-      linear-gradient(180deg, rgb(41 47 66 / 0.5), transparent 20%);
+      linear-gradient(0deg, var(--bg) 0%, rgb(0 0 0 / 0.75) 28%, rgb(0 0 0 / 0.25) 52%, transparent 70%),
+      linear-gradient(180deg, rgb(0 0 0 / 0.5), transparent 20%);
   }
   .hero-copy {
     gap: 10px;
@@ -4495,13 +4495,13 @@ footer > span {
 /* ───────── Dark theme (signed-in app; the login page stays light) ───────── */
 :root[data-theme="dark"]:has(.app-shell),
 :root[data-theme="dark"] body:has(.app-shell) {
-  background: #292f42;
+  background: #000;
 }
 :root[data-theme="dark"] .app-shell {
   color-scheme: dark;
   --ink-rgb: 232 234 240;
   --fill-ink: var(--text);
-  --bg: #292f42;
+  --bg: #000;
   --text: #e8eaf0;
   --text-2: rgba(232, 234, 240, 0.74);
   --text-3: rgba(232, 234, 240, 0.56);
@@ -4533,15 +4533,15 @@ footer > span {
   --bad-wash: rgba(223, 94, 85, 0.2);
   --menu-fill: rgba(31, 34, 41, 0.98);
   --raised: rgba(255, 255, 255, 0.12);
-  --topbar-fill: rgba(64, 72, 94, 0.88);
+  --topbar-fill: rgba(38, 38, 40, 0.88);
   --button-fill: rgba(255, 255, 255, 0.06);
   --button-hover: rgba(255, 255, 255, 0.12);
   --check-fill: rgba(255, 255, 255, 0.1);
   --check-hover: rgba(255, 255, 255, 0.16);
 }
 :root[data-theme="dark"] .app-shell::before {
-  /* one flat blue-slate ground, no glow and no gradient */
-  background: #292f42;
+  /* one flat pitch-black ground, no glow and no gradient */
+  background: #000;
 }
 :root[data-theme="dark"] .app-shell .button.primary:hover {
   color: var(--on-text);
@@ -6089,7 +6089,7 @@ footer > span {
   --lg-fill: rgba(255, 255, 255, 0.55);
 }
 :root[data-theme="dark"] .app-shell .magnet-field {
-  --lg-fill: rgba(41, 47, 66, 0.6);
+  --lg-fill: rgba(28, 28, 30, 0.6);
 }
 /* isInteractive: a pressed pill swells under the finger and springs back */
 @media (prefers-reduced-motion: no-preference) {
