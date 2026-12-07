@@ -1,6 +1,7 @@
 import { PGlite } from "@electric-sql/pglite";
 import pg from "pg";
 import { mkdir } from "node:fs/promises";
+import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import type { Config } from "./config.js";
 export interface DB {
   query<T = Record<string, unknown>>(
@@ -27,12 +28,43 @@ export async function database(
     };
   }
   await mkdir(config.DATA_DIR, { recursive: true, mode: 0o700 });
+  claimDatabase(`${config.DATA_DIR}/postgres.lock`);
   const db = new PGlite(`${config.DATA_DIR}/postgres`);
   await db.waitReady;
   return {
     query: async <T>(s: string, p?: unknown[]) => db.query<T>(s, p),
     close: () => db.close(),
   };
+}
+// PGlite is one process's database: a second server writing the same folder
+// corrupts its log (it did, twice). The lock names the holder's pid; a lock
+// left by a killed process is taken over.
+export function claimDatabase(lock: string) {
+  const alive = (pid: number) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch (e) {
+      return (e as NodeJS.ErrnoException).code === "EPERM";
+    }
+  };
+  try {
+    writeFileSync(lock, String(process.pid), { flag: "wx" });
+  } catch {
+    const holder = Number(readFileSync(lock, "utf8"));
+    if (holder && holder !== process.pid && alive(holder))
+      throw new Error(
+        `Another Torrently server (pid ${holder}) has this database open. Stop it first; PGlite can't be shared between processes.`,
+      );
+    writeFileSync(lock, String(process.pid));
+  }
+  process.once("exit", () => {
+    try {
+      if (readFileSync(lock, "utf8") === String(process.pid)) unlinkSync(lock);
+    } catch {
+      // already gone
+    }
+  });
 }
 export async function migrate(db: DB) {
   await db.query(

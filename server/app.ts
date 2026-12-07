@@ -25,6 +25,9 @@ import {
   discover,
   related,
   search,
+  matchRelease,
+  parseRelease,
+  streamTags,
   lists,
   movieDetail,
   streams,
@@ -55,6 +58,14 @@ export function createApp(config: Config, db: DB) {
   const app = express(),
     engine = new Webtor(config),
     media = new Media(db, engine, config);
+  // writes come from the app's own origin; in development also from the Vite
+  // client on its loopback port, which proxies /api here
+  const origins = [
+    new URL(config.PUBLIC_ORIGIN).origin,
+    ...(config.NODE_ENV === "development"
+      ? ["http://localhost:5173", "http://127.0.0.1:5173"]
+      : []),
+  ];
   app.disable("x-powered-by");
   if (config.TRUST_PROXY === "true") app.set("trust proxy", 1);
   app.use(
@@ -95,10 +106,11 @@ export function createApp(config: Config, db: DB) {
         }),
       );
     });
+    const origin = req.get("Origin");
     if (
       !["GET", "HEAD", "OPTIONS"].includes(req.method) &&
-      req.get("Origin") &&
-      req.get("Origin") !== new URL(config.PUBLIC_ORIGIN).origin
+      origin &&
+      !origins.includes(origin)
     )
       throw new AppError(
         403,
@@ -674,6 +686,18 @@ export function createApp(config: Config, db: DB) {
     );
     res.set("Content-Disposition", attachment(file.name));
     await media.forward(req, res, ticket.split("/").pop()!);
+  });
+  // the film a torrent is for, from its name; never an error, since the
+  // torrent page works without one
+  app.get("/api/torrents/:id/match", async (req, res) => {
+    const resource = await resourceAccess(req);
+    const tags = streamTags(resource.name, resource.name).filter(
+      (tag) => !tag.startsWith("addon:"),
+    );
+    const movie = config.TMDB_API_KEY
+      ? await matchRelease(config.TMDB_API_KEY, resource.name).catch(() => null)
+      : null;
+    ok(res, { movie, tags, ...parseRelease(resource.name) });
   });
   app.get("/api/torrents/:id/torrent", async (req, res) => {
     const resource = await resourceAccess(req);

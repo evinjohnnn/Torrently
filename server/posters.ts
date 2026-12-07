@@ -2,6 +2,7 @@ import { AppError } from "./errors.js";
 import { boundedJson, boundedText } from "./http.js";
 import { LANGUAGES } from "../shared/languages.js";
 import { magnet } from "./validation.js";
+import { parseRelease } from "../shared/release.js";
 import type {
   DiscoverItem,
   MovieDetail,
@@ -121,13 +122,47 @@ export async function discover(
   return items;
 }
 
-export async function search(key: string, query: string, page = 1) {
+export async function search(
+  key: string,
+  query: string,
+  page = 1,
+  year?: number,
+) {
   const { results = [] } = await tmdb<{ results?: Movie[] }>(
     key,
     "/search/movie",
-    { query, include_adult: false, page },
+    {
+      query,
+      include_adult: false,
+      page,
+      ...(year ? { primary_release_year: year } : {}),
+    },
   );
   return toItems(results);
+}
+
+export { parseRelease };
+
+const matches = new Map<string, { at: number; movie: DiscoverItem | null }>();
+/** The film a torrent name is for, or null when nothing fits well enough. */
+export async function matchRelease(key: string, name: string) {
+  const hit = matches.get(name);
+  if (hit && Date.now() - hit.at < LIST_TTL) return hit.movie;
+  const { title, year } = parseRelease(name);
+  let movie: DiscoverItem | null = null;
+  if (title.length >= 2) {
+    // the year narrows a common title; a year off by a festival run
+    // finds nothing, so the plain title is the fallback
+    const found =
+      (year ? await search(key, title, 1, year) : []).at(0) ??
+      (await search(key, title)).find(
+        (item) => !year || Math.abs(Number(item.year) - year) <= 1,
+      );
+    movie = found ?? null;
+  }
+  if (matches.size >= 500) matches.delete(matches.keys().next().value!);
+  matches.set(name, { at: Date.now(), movie });
+  return movie;
 }
 
 /** TMDB's picks for people who liked this one; its "similar" list when it has none. */

@@ -221,6 +221,14 @@ test("submits magnet and reads verified flat file metadata", async () => {
   assert.equal(resource.files[0].id, fileId);
   assert.equal(resource.files[0].kind, "video");
   assert.equal((await request(`/api/torrents/${resourceId}`)).status, 200);
+  // without TMDB the match is empty, never an error: the page still opens
+  const match = await request(`/api/torrents/${resourceId}/match`);
+  assert.equal(match.status, 200);
+  assert.deepEqual((await match.json()).data, {
+    movie: null,
+    tags: [],
+    title: "Controlled fixture",
+  });
 });
 test("download streams range response and preserves headers with no signed URL leak", async () => {
   const r = await request(

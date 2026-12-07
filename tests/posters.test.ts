@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   streamNumbers,
+  parseRelease,
   streamTags,
   toDetail,
   torrentStreams,
@@ -173,4 +174,20 @@ test("movie details pick a safe trailer, logo and US rating", () => {
   assert.equal(bare.trailer, undefined);
   assert.equal(bare.logo, undefined);
   assert.equal(bare.certification, undefined);
+});
+
+test("release names read as a title and a year", () => {
+  const cases: [string, string, number | undefined][] = [
+    ["The Odyssey (2026) [1080p] [BluRay] [5.1] [YTS.GG - YTS.BZ]", "The Odyssey", 2026],
+    ["Spider.Man.Brand.New.Day.2026.1080p.WEBRip.x264-GRP", "Spider Man Brand New Day", 2026],
+    ["Big.Buck.Bunny.2008.1080p.x264", "Big Buck Bunny", 2008],
+    ["Sintel", "Sintel", undefined],
+    ["1917.2019.1080p.BluRay.x264", "1917", 2019],
+    ["Movie.Title.2008", "Movie Title", 2008],
+    ["Whalefall 2026 1080p AMZN WEB-DL DDP5.1 H264-GTM.mkv", "Whalefall", 2026],
+    ["www.5MovieRulz.company - Scene (2026) 1080p Telugu HDRip - HEVC - x265.mkv", "Scene", 2026],
+    ["Mr.Robot - The Movie 2019 720p", "Mr Robot - The Movie", 2019],
+  ];
+  for (const [name, title, year] of cases)
+    assert.deepEqual(parseRelease(name), { title, year }, name);
 });
