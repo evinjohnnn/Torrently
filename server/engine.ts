@@ -28,6 +28,28 @@ const hex = /^[a-f\d]{40}$/;
 const sha1 = (value: string | Uint8Array) =>
   createHash("sha1").update(value).digest("hex");
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
+const probe = (args: string[], timeout: number) =>
+  new Promise<string | undefined>((done) =>
+    execFile("ffprobe", ["-v", "error", ...args], { timeout }, (error, out) =>
+      done(error ? undefined : out),
+    ),
+  );
+// an NVIDIA GPU encodes (and decodes) far faster than libx264; checked once,
+// on the first conversion that needs it, by encoding a single blank frame
+let gpu: Promise<boolean> | undefined;
+const nvenc = () =>
+  (gpu ??= new Promise((done) =>
+    execFile(
+      "ffmpeg",
+      [
+        ...["-hide_banner", "-loglevel", "error", "-f", "lavfi"],
+        ...["-i", "nullsrc=s=256x256", "-frames:v", "1"],
+        ...["-c:v", "h264_nvenc", "-f", "null", "-"],
+      ],
+      { timeout: 15_000 },
+      (error) => done(!error),
+    ),
+  ));
 
 interface Session {
   hash: string;
@@ -35,6 +57,11 @@ interface Session {
   dir: string;
   offset: number;
   used: number;
+  /** the source's first timestamp, which copied segments keep */
+  start: number;
+  /** H.264 4:2:0 already plays in browsers: repackage it, never re-encode */
+  copyVideo: boolean;
+  copyAudio: boolean;
   proc?: ChildProcess;
 }
 
@@ -251,17 +278,38 @@ export function startEngine(options: {
     await rm(session.dir, { recursive: true, force: true });
     await mkdir(session.dir, { recursive: true });
     session.offset = offset;
-    // ponytail: always re-encodes to 1080p H.264, copy H.264 sources if CPU runs short
+    const copy = session.copyVideo,
+      hw = !copy && (await nvenc());
+    // a seek racing this one may have started its own ffmpeg meanwhile
+    session.proc?.kill("SIGKILL");
     session.proc = spawn(
       "ffmpeg",
       [
-        ...["-hide_banner", "-loglevel", "error", "-ss", String(offset)],
-        ...["-i", session.input, "-map", "0:v:0?", "-map", "0:a:0?", "-sn"],
-        ...["-c:v", "libx264", "-preset", "veryfast", "-crf", "23"],
-        ...["-pix_fmt", "yuv420p", "-vf", "scale=-2:'min(1080,ih)'"],
-        ...["-force_key_frames", `expr:gte(t,n_forced*${SEGMENT})`],
-        ...["-c:a", "aac", "-ac", "2", "-b:a", "160k"],
-        ...["-threads", String(options.ffmpegThreads ?? 0)],
+        ...["-hide_banner", "-loglevel", "error"],
+        // copying starts at the keyframe at or before the offset and keeps the
+        // source's timestamps, so the seek route can read where it really began
+        ...(copy ? ["-noaccurate_seek", "-copyts"] : []),
+        ...(hw ? ["-hwaccel", "auto"] : []),
+        ...["-ss", String(offset), "-i", session.input],
+        ...["-map", "0:v:0?", "-map", "0:a:0?", "-sn"],
+        // ponytail: copy passes 4K H.264 through uncapped; fine on a LAN,
+        // re-encode it too if remote viewers run short of bandwidth
+        ...(copy
+          ? ["-c:v", "copy", "-muxdelay", "0", "-muxpreload", "0"]
+          : [
+              ...(hw
+                ? ["-c:v", "h264_nvenc", "-preset", "p4", "-forced-idr", "1"]
+                : ["-c:v", "libx264", "-preset", "veryfast"]),
+              ...(hw
+                ? ["-rc", "vbr", "-cq", "23", "-b:v", "0"]
+                : ["-crf", "23"]),
+              ...["-pix_fmt", "yuv420p", "-vf", "scale=-2:'min(1080,ih)'"],
+              ...["-force_key_frames", `expr:gte(t,n_forced*${SEGMENT})`],
+              ...["-threads", String(options.ffmpegThreads ?? 0)],
+            ]),
+        ...(session.copyAudio
+          ? ["-c:a", "copy"]
+          : ["-c:a", "aac", "-ac", "2", "-b:a", "160k"]),
         ...["-f", "hls", "-hls_time", String(SEGMENT), "-hls_list_size", "0"],
         ...["-hls_playlist_type", "event"],
         ...["-hls_segment_filename", join(session.dir, "seg%05d.ts")],
@@ -290,63 +338,81 @@ export function startEngine(options: {
     const { file } = await fileOf(hash, fileId);
     if (name !== `${file.name}~hls`) return void res.sendStatus(404);
     const input = `http://127.0.0.1:${port}/torrent-http-proxy/${hash}/${fileId}/${encodeURIComponent(file.name)}?token=${key}`;
-    // 415 tells the app this source cannot be converted here
-    const duration = await new Promise<number>((done) =>
-      execFile(
-        "ffprobe",
+    const info = JSON.parse(
+      (await probe(
         [
-          "-v",
-          "error",
           "-show_entries",
-          "format=duration",
-          "-of",
-          "csv=p=0",
-          input,
+          "format=duration,start_time:stream=codec_type,codec_name,pix_fmt,channels",
+          ...["-of", "json", input],
         ],
-        { timeout: 110_000 },
-        (error, out) => done(error ? NaN : Number.parseFloat(out)),
-      ),
-    );
+        110_000,
+      )) ?? "{}",
+    ) as {
+      format?: { duration?: string; start_time?: string };
+      streams?: {
+        codec_type?: string;
+        codec_name?: string;
+        pix_fmt?: string;
+        channels?: number;
+      }[];
+    };
+    const duration = Number(info.format?.duration);
+    // 415 tells the app this source cannot be converted here
     if (!(duration > 0)) return void res.sendStatus(415);
-    const id = randomUUID(),
+    // the first of each kind is what ffmpeg's -map 0:v:0 / 0:a:0 picks
+    const video = info.streams?.find((s) => s.codec_type === "video"),
+      audio = info.streams?.find((s) => s.codec_type === "audio"),
+      copyVideo =
+        video?.codec_name === "h264" &&
+        ["yuv420p", "yuvj420p"].includes(video.pix_fmt ?? ""),
+      id = randomUUID(),
       session: Session = {
         hash,
         input,
         dir: join(tmpdir(), "torrently-hls", id),
         offset: 0,
         used: Date.now(),
+        start: Number(info.format?.start_time) || 0,
+        copyVideo,
+        copyAudio:
+          copyVideo &&
+          audio?.codec_name === "aac" &&
+          (audio.channels ?? 0) <= 2,
       };
     sessions.set(id, session);
     await transcode(session, 0);
     res.json({ id, duration });
   });
+  /** the playlist once its first segment exists; "" if ffmpeg ended, was
+   * restarted by a seek, or took longer than `ms` */
+  async function firstSegment(session: Session, ms: number) {
+    const proc = session.proc;
+    for (const end = Date.now() + ms; Date.now() < end; await sleep(250)) {
+      const text = await readFile(
+        join(session.dir, "index.m3u8"),
+        "utf8",
+      ).catch(() => "");
+      if (text.includes(".ts")) return text;
+      if (proc?.exitCode != null || session.proc !== proc) break;
+    }
+    return "";
+  }
   app.get(`${proxy}/session/:sid/index.m3u8`, async (req, res) => {
     const session = live(req);
     if (!session) return void res.sendStatus(404);
     // hold the playlist until its first segment exists, so a player never sees
     // an empty one; the app's proxy gives the engine 120 s to answer
-    for (let i = 0; i < 220; i++) {
-      const text = await readFile(
-        join(session.dir, "index.m3u8"),
-        "utf8",
-      ).catch(() => "");
-      if (text.includes(".ts"))
-        return void res
-          .type("application/vnd.apple.mpegurl")
-          .send(
-            text.replace(
-              "#EXTM3U",
-              `#EXTM3U\n#EXT-X-SESSION-OFFSET:${session.offset}`,
-            ),
-          );
-      if (
-        session.proc?.exitCode != null ||
-        !sessions.has(String(req.params.sid))
-      )
-        break;
-      await sleep(500);
-    }
-    res.sendStatus(502);
+    const text = await firstSegment(session, 110_000);
+    if (!text || !sessions.has(String(req.params.sid)))
+      return void res.sendStatus(502);
+    res
+      .type("application/vnd.apple.mpegurl")
+      .send(
+        text.replace(
+          "#EXTM3U",
+          `#EXTM3U\n#EXT-X-SESSION-OFFSET:${session.offset}`,
+        ),
+      );
   });
   app.get(`${proxy}/session/:sid/:segment`, (req, res) => {
     const session = live(req);
@@ -360,9 +426,31 @@ export function startEngine(options: {
     const session = live(req);
     const t = Number(req.query.t);
     if (!session || !(t >= 0)) return void res.sendStatus(404);
-    const offset = Math.floor(t / SEGMENT) * SEGMENT;
-    await transcode(session, offset);
-    res.json({ offset });
+    if (!session.copyVideo) {
+      // a re-encode starts exactly on a segment boundary
+      await transcode(session, Math.floor(t / SEGMENT) * SEGMENT);
+      return void res.json({ offset: session.offset });
+    }
+    // a copy starts at the keyframe at or before t: wait for the first
+    // segment and read its start, inside the app's 90 s seek budget.
+    // ponytail: needs one whole source GOP (often ~10 s) to arrive first;
+    // fall back to t, slightly off, rather than failing the seek
+    await transcode(session, t);
+    if (t > 0 && (await firstSegment(session, 80_000))) {
+      const start = Number.parseFloat(
+        (await probe(
+          [
+            ...["-select_streams", "v:0", "-show_entries", "stream=start_time"],
+            ...["-of", "csv=p=0", join(session.dir, "seg00000.ts")],
+          ],
+          10_000,
+        )) ?? "",
+      );
+      if (Number.isFinite(start))
+        session.offset =
+          Math.round(Math.max(0, start - session.start) * 1000) / 1000;
+    }
+    res.json({ offset: session.offset });
   });
   app.delete(`${proxy}/session/:sid`, (req, res) => {
     if (live(req)) stop(String(req.params.sid));
