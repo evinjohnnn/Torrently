@@ -24,7 +24,15 @@ export type IconName =
   | "info"
   | "swap"
   | "muted"
-  | "sound";
+  | "sound"
+  | "pause"
+  | "rewind"
+  | "forward"
+  | "captions"
+  | "expand"
+  | "shrink"
+  | "pip"
+  | "home";
 const paths: Record<IconName, string> = {
   plus: "M12 5v14M5 12h14",
   library: "M5 4v16M10 4v16M15 5l4 14",
@@ -56,6 +64,15 @@ const paths: Record<IconName, string> = {
   swap: "M4 7h13m0 0-3.5-3.5M17 7l-3.5 3.5M20 17H7m0 0 3.5-3.5M7 17l3.5 3.5",
   muted: "M11 5 6 9H3v6h3l5 4ZM16 9l5 6m0-6-5 6",
   sound: "M11 5 6 9H3v6h3l5 4ZM15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13",
+  pause: "M8 5v14M16 5v14",
+  // ten seconds back and on: a circling arrow, the way players draw a skip
+  rewind: "M4 12a8 8 0 1 0 2.3-5.6M4 4v5h5",
+  forward: "M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5",
+  captions: "M3 6h18v12H3ZM10.5 10.5a2 2 0 1 0 0 3M17 10.5a2 2 0 1 0 0 3",
+  expand: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5",
+  shrink: "M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5",
+  pip: "M3 5h18v14H3ZM12 12h7v5h-7Z",
+  home: "M3.5 10.5 12 3.5l8.5 7V20.5h-5.5v-6h-6v6H3.5Z",
 };
 export function Icon({
   name,

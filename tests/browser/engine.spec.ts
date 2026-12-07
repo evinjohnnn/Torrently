@@ -14,10 +14,7 @@ test("real magnet to browser decoding, seek, download and library reload", async
     .fill(process.env.ADMIN_PASSWORD!);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.getByLabel("Magnet link").fill(process.env.TEST_MAGNET!);
-  await page
-    .getByRole("button", { name: "Open torrent", exact: true })
-    .last()
-    .click();
+  await page.getByRole("button", { name: "Open", exact: true }).click();
   await expect(
     page.getByRole("button", { name: "Save to library" }),
   ).toBeVisible({ timeout: 150000 });
