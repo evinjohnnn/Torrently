@@ -1329,6 +1329,9 @@ main {
   opacity: 0;
   transition: opacity 200ms var(--ease);
 }
+.poster-row-arrow[hidden] {
+  display: none;
+}
 .poster-row-arrow.prev {
   left: 0;
   justify-content: flex-start;
@@ -4708,6 +4711,9 @@ footer > span {
   position: relative;
   aspect-ratio: 16 / 7;
   min-height: 220px;
+  /* on a laptop-height window the art gives up height, so the whole sheet
+     still fits the room the dialog leaves it (≈ 33dvh at 950px tall) */
+  max-height: 33dvh;
 }
 .movie-hero img {
   position: absolute;
@@ -4907,6 +4913,15 @@ footer > span {
 }
 .movie-credits dd {
   margin: 0;
+}
+/* the cast always takes three lines, loading or loaded, short list or long */
+.movie-cast {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+  min-height: 3lh;
 }
 .movie-tabs {
   display: flex;
@@ -6636,7 +6651,10 @@ footer > span {
   ) {
   animation: watch-rise var(--dur, 460ms) var(--ease) var(--at, 0ms) both;
 }
-.movie-view.back:not([data-moved]) .movie-hero img {
+.movie-view.back:not([data-moved]) .movie-hero img:not([data-ready]) {
+  opacity: 0;
+}
+.movie-view.back:not([data-moved]) .movie-hero img[data-ready] {
   animation: watch-settle 900ms var(--ease) both;
 }
 .movie-view.back:not([data-moved]) .movie-title {
@@ -8616,17 +8634,25 @@ a.flix-remove {
   max-height: calc(100dvh - 2 * max(24px, 5vh));
 }
 /* a credit still loading: a soft line where its names will be */
+/* exactly one text line tall, so the credits don't move the row below when
+   the names replace it */
 .credit-line {
   display: block;
   width: 100%;
-  height: 12px;
-  margin: 4px 0 7px;
+  height: 1lh;
+  padding-block: calc((1lh - 12px) / 2);
+  box-sizing: border-box;
+}
+.credit-line::before {
+  content: "";
+  display: block;
+  height: 100%;
   border-radius: 6px;
   background: rgb(255 255 255 / 0.08);
   animation: skeleton-pulse 1s ease-in-out infinite alternate;
 }
 @media (prefers-reduced-motion: reduce) {
-  .credit-line {
+  .credit-line::before {
     animation: none;
   }
 }

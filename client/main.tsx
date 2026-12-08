@@ -2732,6 +2732,27 @@ function PosterRow({
   onMore?: () => void;
 }) {
   const track = useRef<HTMLDivElement>(null);
+  // an arrow with nowhere to go steps out, or its invisible strip would
+  // swallow clicks on the first (or last) poster
+  const [ends, setEnds] = useState({ start: true, end: true });
+  const measure = () => {
+    const row = track.current;
+    if (!row) return;
+    // mandatory snap parks the row a couple of pixels off its true ends
+    const start = row.scrollLeft <= 8,
+      end = row.scrollLeft + row.clientWidth >= row.scrollWidth - 8;
+    setEnds((now) =>
+      now.start === start && now.end === end ? now : { start, end },
+    );
+  };
+  useEffect(() => {
+    measure();
+    const row = track.current;
+    if (!row) return;
+    const resize = new ResizeObserver(measure);
+    resize.observe(row);
+    return () => resize.disconnect();
+  }, [items]);
   const page = (direction: 1 | -1) =>
     track.current?.scrollBy({
       left: direction * track.current.clientWidth * 0.9,
@@ -2757,11 +2778,17 @@ function PosterRow({
         <button
           className="poster-row-arrow prev"
           aria-label={`Scroll ${title} back`}
+          hidden={ends.start}
           onClick={() => page(-1)}
         >
           <Icon name="chevron" size={34} />
         </button>
-        <div className="poster-row-track" ref={track} aria-busy={!items}>
+        <div
+          className="poster-row-track"
+          ref={track}
+          aria-busy={!items}
+          onScroll={measure}
+        >
           {items
             ? items.map((movie, index) =>
                 wide ? (
@@ -2796,6 +2823,7 @@ function PosterRow({
         <button
           className="poster-row-arrow next"
           aria-label={`Scroll ${title} forward`}
+          hidden={ends.end}
           onClick={() => page(1)}
         >
           <Icon name="chevron" size={34} />
@@ -4280,6 +4308,8 @@ function MovieDialog({
   const [found, setFound] = useState<MovieStream[] | "off" | "failed">();
   const [tab, setTab] = useState<"streams" | "reviews">("streams");
   const [expanded, setExpanded] = useState(false);
+  // the art settles in when it arrives, not on a timer that may finish first
+  const [artReady, setArtReady] = useState(false);
   const [mark, setMark] = useState<MovieMark>(
     () => loadMarks(userId)[movie.id] ?? {},
   );
@@ -4371,6 +4401,8 @@ function MovieDialog({
                 : `/api/image/w342/${movie.poster}`
             }
             alt=""
+            data-ready={artReady || undefined}
+            onLoad={() => setArtReady(true)}
           />
           <div className="movie-title">
             <p>Movie{movie.year && ` · ${movie.year}`}</p>
@@ -4454,7 +4486,7 @@ function MovieDialog({
                   </div>
                   <div aria-hidden="true">
                     <dt>Cast</dt>
-                    <dd>
+                    <dd className="movie-cast">
                       <span className="credit-line" />
                       <span className="credit-line" />
                       <span className="credit-line" style={{ width: "70%" }} />
@@ -4462,17 +4494,22 @@ function MovieDialog({
                   </div>
                 </>
               )}
-              {info?.director && (
-                <div>
-                  <dt>Director</dt>
-                  <dd>{info.director}</dd>
-                </div>
-              )}
-              {!!info?.cast.length && (
-                <div>
-                  <dt>Cast</dt>
-                  <dd>{info.cast.map((person) => person.name).join(", ")}</dd>
-                </div>
+              {/* both rows stay once loaded, even empty, so a film without
+                  a listed director or cast doesn't shrink the sheet */}
+              {detail !== undefined && (
+                <>
+                  <div>
+                    <dt>Director</dt>
+                    <dd>{info?.director || "—"}</dd>
+                  </div>
+                  <div>
+                    <dt>Cast</dt>
+                    <dd className="movie-cast">
+                      {info?.cast.map((person) => person.name).join(", ") ||
+                        "—"}
+                    </dd>
+                  </div>
+                </>
               )}
             </dl>
             <a
