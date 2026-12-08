@@ -69,7 +69,8 @@ export interface MovieDetail extends Omit<DiscoverItem, "backdrop"> {
   certification?: string;
   reviews: { author: string; rating?: number; content: string }[];
 }
-/** GET /api/streams/:imdbId — torrents found by the configured addons. */
+/** a torrent an addon or indexer found; GET /api/streams/:imdbId sends the
+ * indexers' ones, the browser asks the user's addons itself */
 export interface MovieStream {
   infoHash: string;
   name: string;
@@ -79,10 +80,9 @@ export interface MovieStream {
   seeds?: number;
   bytes?: number;
 }
-/** GET /api/admin/sources — where stream results come from, in order. */
+/** GET /api/admin/sources — the admin's Torznab indexers, in order. */
 export interface StreamSource {
   id: string;
-  kind: "addon" | "torznab";
   url: string;
   name: string;
   /** the API key itself never leaves the server */
@@ -91,6 +91,12 @@ export interface StreamSource {
 }
 export interface StreamSources {
   sources: StreamSource[];
-  /** STREAM_ADDONS from the server's environment, shown read-only */
-  fixed: string[];
+}
+/** GET /api/addons — the user's own Stremio addons, in order. */
+export interface UserAddon {
+  id: string;
+  /** the manifest address, …/manifest.json */
+  url: string;
+  name: string;
+  enabled: boolean;
 }

@@ -27,17 +27,17 @@ import {
   search,
   matchRelease,
   parseRelease,
-  streamTags,
   lists,
   movieDetail,
-  streams,
-  probeSource,
+  indexerStreams,
+  probeIndexer,
   tmdbImage,
   IMAGE_FILE,
   IMAGE_SIZES,
   type ListName,
   type StreamSourceRow,
 } from "./posters.js";
+import { streamTags } from "../shared/streams.js";
 import { magnet, attachment, torrentUpload } from "./validation.js";
 import type {
   Torrent,
@@ -45,6 +45,7 @@ import type {
   User,
   StreamSource,
   StreamSources,
+  UserAddon,
 } from "../shared/contracts.js";
 const hash = z.string().regex(/^[a-f\d]{40}$/i);
 const progress = z
@@ -75,9 +76,12 @@ export function createApp(config: Config, db: DB) {
           defaultSrc: ["'self'"],
           scriptSrc: ["'self'"],
           styleSrc: ["'self'", "'unsafe-inline'"],
-          imgSrc: ["'self'", "blob:", "data:"],
+          // addon logos, in the addon picker
+          imgSrc: ["'self'", "blob:", "data:", "https:"],
           mediaSrc: ["'self'", "blob:"],
-          connectSrc: ["'self'"],
+          // the user's own Stremio addons and the addon catalogues: asked by
+          // the browser, so the server never fetches an address a user typed
+          connectSrc: ["'self'", "https:"],
           workerSrc: ["'self'", "blob:"],
           // movie trailers, from YouTube's no-cookie player
           frameSrc: ["https://www.youtube-nocookie.com"],
@@ -908,38 +912,116 @@ export function createApp(config: Config, db: DB) {
     const id = z.coerce.number().int().positive().parse(req.params.id);
     ok(res, await movieDetail(config.TMDB_API_KEY, id));
   });
+  // torrents from the admin's Torznab indexers; [] when there are none. A
+  // user's own Stremio addons are asked by their browser, not from here
   app.get("/api/streams/:imdbId", async (req, res) => {
     const imdbId = z
       .string()
       .regex(/^tt\d{7,9}$/)
       .parse(req.params.imdbId);
     const saved = await db.query<StreamSourceRow>(
-      'SELECT kind,url,name,api_key AS "apiKey" FROM stream_sources WHERE enabled ORDER BY position,created_at',
+      "SELECT url,name,api_key AS \"apiKey\" FROM stream_sources WHERE enabled AND kind='torznab' ORDER BY position,created_at",
     );
-    const sources = [
-      ...saved.rows,
-      ...config.STREAM_ADDONS.filter(
-        (url) => !saved.rows.some((row) => row.url === url),
-      ).map((url) => ({ kind: "addon" as const, url, name: "", apiKey: "" })),
-    ];
-    if (!sources.length)
-      throw new AppError(404, "NO_ADDONS", "No stream sources are set up.");
-    ok(res, await streams(sources, imdbId));
+    ok(res, await indexerStreams(saved.rows, imdbId));
   });
-  // stream sources are server-wide and admin-only: the admin is the operator,
-  // so an address here is no different from one in STREAM_ADDONS, and LAN
-  // indexers like Jackett on 192.168.x.x keep working
+  // each user's Stremio addons. The server only stores the addresses: it
+  // never fetches one, so a user can't point it at anything
+  const addonList = async (userId: string) =>
+    (
+      await db.query<UserAddon>(
+        "SELECT id,url,name,enabled FROM user_addons WHERE user_id=$1 ORDER BY position,created_at",
+        [userId],
+      )
+    ).rows;
+  const userOf = (req: express.Request) =>
+    (req as unknown as AuthRequest).user.id;
+  const MAX_ADDONS = 30;
+  app.get("/api/addons", async (req, res) =>
+    ok(res, await addonList(userOf(req))),
+  );
+  app.post("/api/addons", async (req, res) => {
+    const userId = userOf(req);
+    const { addons } = z
+      .object({
+        addons: z
+          .array(
+            z.object({
+              // Stremio's install links use stremio:// for the same https address
+              url: z
+                .string()
+                .trim()
+                .max(2000)
+                .transform((url) => url.replace(/^stremio:\/\//i, "https://"))
+                .pipe(z.url({ protocol: /^https?$/ })),
+              name: z.string().trim().min(1).max(80),
+            }),
+          )
+          .min(1)
+          .max(MAX_ADDONS),
+      })
+      .parse(req.body);
+    const have = await addonList(userId);
+    const fresh = addons.filter(
+      (addon, i) =>
+        !have.some((h) => h.url === addon.url) &&
+        addons.findIndex((a) => a.url === addon.url) === i,
+    );
+    if (have.length + fresh.length > MAX_ADDONS)
+      throw new AppError(
+        422,
+        "TOO_MANY_ADDONS",
+        `You can keep up to ${MAX_ADDONS} addons.`,
+      );
+    for (const addon of fresh)
+      await db.query(
+        "INSERT INTO user_addons(id,user_id,url,name,position) SELECT $1,$2,$3,$4,COALESCE(MAX(position)+1,0) FROM user_addons WHERE user_id=$2 ON CONFLICT DO NOTHING",
+        [randomUUID(), userId, addon.url, addon.name],
+      );
+    ok(res, await addonList(userId));
+  });
+  app.patch("/api/addons/:id", async (req, res) => {
+    const userId = userOf(req);
+    const { enabled } = z.object({ enabled: z.boolean() }).parse(req.body);
+    const result = await db.query(
+      "UPDATE user_addons SET enabled=$1 WHERE id=$2 AND user_id=$3 RETURNING id",
+      [enabled, req.params.id, userId],
+    );
+    if (!result.rows.length)
+      throw new AppError(404, "NOT_FOUND", "Addon not found.");
+    ok(res, await addonList(userId));
+  });
+  app.put("/api/addons/order", async (req, res) => {
+    const userId = userOf(req);
+    const { ids } = z
+      .object({ ids: z.array(z.string().max(64)).max(MAX_ADDONS) })
+      .parse(req.body);
+    for (const [position, id] of ids.entries())
+      await db.query(
+        "UPDATE user_addons SET position=$1 WHERE id=$2 AND user_id=$3",
+        [position, id, userId],
+      );
+    ok(res, await addonList(userId));
+  });
+  app.delete("/api/addons/:id", async (req, res) => {
+    const userId = userOf(req);
+    await db.query("DELETE FROM user_addons WHERE id=$1 AND user_id=$2", [
+      req.params.id,
+      userId,
+    ]);
+    ok(res, await addonList(userId));
+  });
+  // Torznab indexers stay server-wide and admin-only: the admin is the
+  // operator, and LAN indexers like Jackett on 192.168.x.x keep working
   const sourceList = async (): Promise<StreamSources> => ({
     sources: (
       await db.query<StreamSource>(
-        "SELECT id,kind,url,name,api_key<>'' AS \"hasKey\",enabled FROM stream_sources ORDER BY position,created_at",
+        "SELECT id,url,name,api_key<>'' AS \"hasKey\",enabled FROM stream_sources WHERE kind='torznab' ORDER BY position,created_at",
       )
     ).rows,
-    fixed: config.STREAM_ADDONS,
   });
   const sourceRow = async (id: string) => {
     const result = await db.query<StreamSourceRow & { id: string }>(
-      'SELECT id,kind,url,name,api_key AS "apiKey" FROM stream_sources WHERE id=$1',
+      "SELECT id,url,name,api_key AS \"apiKey\" FROM stream_sources WHERE id=$1 AND kind='torznab'",
       [id],
     );
     if (!result.rows.length)
@@ -952,21 +1034,18 @@ export function createApp(config: Config, db: DB) {
   app.post("/api/admin/sources", admin, async (req, res) => {
     const body = z
       .object({
-        kind: z.enum(["addon", "torznab"]),
-        // Stremio's install links use stremio:// for the same https address
         url: z
           .string()
           .trim()
           .max(2000)
-          .transform((url) => url.replace(/^stremio:\/\//i, "https://"))
           .pipe(z.url({ protocol: /^https?$/ })),
         apiKey: z.string().trim().max(200).default(""),
       })
       .parse(req.body);
-    const name = await probeSource({ ...body, name: "" });
+    const name = await probeIndexer({ ...body, name: "" });
     await db.query(
-      "INSERT INTO stream_sources(id,kind,url,name,api_key,position) SELECT $1,$2,$3,$4,$5,COALESCE(MAX(position)+1,0) FROM stream_sources",
-      [randomUUID(), body.kind, body.url, name, body.apiKey],
+      "INSERT INTO stream_sources(id,kind,url,name,api_key,position) SELECT $1,'torznab',$2,$3,$4,COALESCE(MAX(position)+1,0) FROM stream_sources",
+      [randomUUID(), body.url, name, body.apiKey],
     );
     ok(res, await sourceList());
   });
@@ -979,10 +1058,10 @@ export function createApp(config: Config, db: DB) {
     ]);
     ok(res, await sourceList());
   });
-  // re-reads the addon's manifest or the indexer's caps for a fresh name
+  // re-reads the indexer's caps for a fresh name
   app.post("/api/admin/sources/:id/refresh", admin, async (req, res) => {
     const source = await sourceRow(req.params.id as string);
-    const name = await probeSource(source);
+    const name = await probeIndexer(source);
     await db.query("UPDATE stream_sources SET name=$1 WHERE id=$2", [
       name,
       source.id,

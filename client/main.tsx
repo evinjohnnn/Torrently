@@ -37,7 +37,8 @@ import { Icon, type IconName } from "./icons";
 import { AppBackdrop } from "./AppBackdrop";
 import { LiquidGlass } from "./LiquidGlass";
 import "./glass";
-import type { StreamSource, StreamSources } from "../shared/contracts";
+import type { StreamSources, UserAddon } from "../shared/contracts";
+import { AddonWizard, findStreams, readAddon, setAddons, useAddons } from "./addons";
 import { LANGUAGES } from "../shared/languages";
 import { parseRelease } from "../shared/release";
 const Player = lazy(() =>
@@ -1066,6 +1067,7 @@ function App() {
                   </div>
                 </SettingsSection>
                 <StreamPrefsSettings userId={session.user.id} />
+                <AddonSettings userId={session.user.id} />
                 {session.user.admin && <StreamSourcesSettings />}
                 <StorageSettings
                   storage={storage}
@@ -1459,45 +1461,149 @@ function StreamPrefsSettings({ userId }: { userId: string }) {
     </SettingsSection>
   );
 }
-const sourceKinds = {
-  addon: {
-    title: "Stremio addons",
-    note: "Paste an addon's manifest URL. stremio:// install links work too.",
-    placeholder: "https://torrentio.strem.fun/manifest.json",
-    empty: "No addons added yet",
-  },
-  torznab: {
-    title: "Torrent indexers",
-    note: "Jackett, Prowlarr or any Torznab feed. This server does the searching, so LAN addresses work.",
-    placeholder:
-      "https://jackett.example.com/api/v2.0/indexers/all/results/torznab/api",
-    empty: "No indexers added yet",
-  },
-};
-// server-wide addons and indexers; only an admin sees or changes them
+// the user's own Stremio addons: every account has its own list
+function AddonSettings({ userId }: { userId: string }) {
+  const addons = useAddons(userId);
+  const [draft, setDraft] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [picker, setPicker] = useState(false);
+  const list = Array.isArray(addons) ? addons : [];
+  const run = async (key: string, request: () => Promise<UserAddon[]>) => {
+    setBusy(key);
+    setError("");
+    try {
+      setAddons(await request());
+      return true;
+    } catch (e) {
+      setError(message(e));
+      return false;
+    } finally {
+      setBusy(null);
+    }
+  };
+  const send = (path: string, method: string, body?: object) =>
+    api<UserAddon[]>(path, { method, body: body && JSON.stringify(body) });
+  return (
+    <SettingsSection
+      title="Stremio addons"
+      hint="Your own list: your browser asks these addons for streams. Paste a manifest URL or browse the catalogues."
+    >
+      <form
+        className="source-add"
+        onSubmit={async (event) => {
+          event.preventDefault();
+          const added = await run("add", async () =>
+            send("/api/addons", "POST", { addons: [await readAddon(draft)] }),
+          );
+          if (added) setDraft("");
+        }}
+      >
+        <input
+          id="source-addon"
+          type="url"
+          required
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          placeholder="https://addon.example.com/manifest.json"
+          aria-label="Addon manifest URL"
+        />
+        <button className="label-add" disabled={busy === "add"}>
+          {busy === "add" ? "Checking…" : "Add"}
+        </button>
+      </form>
+      <button className="addon-browse" onClick={() => setPicker(true)}>
+        <Icon name="search" size={15} />
+        Browse addons
+      </button>
+      {error && (
+        <p className="source-error" role="alert">
+          {error}
+        </p>
+      )}
+      {list.length > 0 ? (
+        <Reorder
+          items={list}
+          id={(addon) => addon.id}
+          label={(addon) => addon.name}
+          onMove={(next, done) => {
+            setAddons(next);
+            if (done)
+              void run("order", () =>
+                send("/api/addons/order", "PUT", {
+                  ids: next.map((addon) => addon.id),
+                }),
+              );
+          }}
+        >
+          {(addon) => (
+            <>
+              <span className="reorder-name">
+                {addon.name}
+                <small>{addon.url}</small>
+              </span>
+              <Switch
+                label={`Use ${addon.name}`}
+                checked={addon.enabled}
+                onChange={(enabled) =>
+                  void run(addon.id, () =>
+                    send(`/api/addons/${addon.id}`, "PATCH", { enabled }),
+                  )
+                }
+              />
+              <button
+                className="source-icon danger"
+                aria-label={`Remove ${addon.name}`}
+                title="Remove"
+                disabled={busy === addon.id}
+                onClick={() =>
+                  void run(addon.id, () =>
+                    send(`/api/addons/${addon.id}`, "DELETE"),
+                  )
+                }
+              >
+                <Icon name="close" size={16} />
+              </button>
+            </>
+          )}
+        </Reorder>
+      ) : (
+        <p className="source-empty">
+          {addons === undefined
+            ? "Loading…"
+            : addons === "failed"
+              ? "Your addons could not be loaded."
+              : "No addons added yet"}
+        </p>
+      )}
+      {picker && (
+        <AddonWizard
+          installed={list.map((addon) => addon.url)}
+          onClose={() => setPicker(false)}
+        />
+      )}
+    </SettingsSection>
+  );
+}
+// the server's Torznab indexers; only an admin sees or changes them
 function StreamSourcesSettings() {
   const [data, setData] = useState<StreamSources>();
-  // an error shows under the section whose action failed
-  const [error, setError] = useState<{ kind: string; text: string }>();
+  const [error, setError] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
-  const [drafts, setDrafts] = useState({ addon: "", torznab: "", key: "" });
+  const [drafts, setDrafts] = useState({ url: "", key: "" });
   useEffect(() => {
     api<StreamSources>("/api/admin/sources")
       .then(setData)
-      .catch((e) => setError({ kind: "addon", text: message(e) }));
+      .catch((e) => setError(message(e)));
   }, []);
-  const run = async (
-    kind: string,
-    key: string,
-    request: () => Promise<StreamSources>,
-  ) => {
+  const run = async (key: string, request: () => Promise<StreamSources>) => {
     setBusy(key);
-    setError(undefined);
+    setError("");
     try {
       setData(await request());
       return true;
     } catch (e) {
-      setError({ kind, text: message(e) });
+      setError(message(e));
       return false;
     } finally {
       setBusy(null);
@@ -1510,140 +1616,111 @@ function StreamSourcesSettings() {
     });
   const sources = data?.sources ?? [];
   return (
-    <>
-      {(["addon", "torznab"] as const).map((kind) => {
-        const text = sourceKinds[kind];
-        const mine = sources.filter((s) => s.kind === kind);
-        const order = (next: StreamSource[], done: boolean) => {
-          const all = [...next, ...sources.filter((s) => s.kind !== kind)];
-          setData((d) => d && { ...d, sources: all });
-          if (done)
-            void run(kind, "order", () =>
-              send("/api/admin/sources/order", "PUT", {
-                ids: all.map((s) => s.id),
-              }),
-            );
-        };
-        return (
-          <SettingsSection key={kind} title={text.title} hint={text.note}>
-            <form
-              className="source-add"
-              onSubmit={async (event) => {
-                event.preventDefault();
-                const added = await run(kind, `add-${kind}`, () =>
-                  send("/api/admin/sources", "POST", {
-                    kind,
-                    url: drafts[kind],
-                    apiKey: kind === "torznab" ? drafts.key : "",
-                  }),
-                );
-                if (added)
-                  setDrafts({
-                    ...drafts,
-                    [kind]: "",
-                    key: kind === "torznab" ? "" : drafts.key,
-                  });
-              }}
-            >
-              <input
-                id={`source-${kind}`}
-                type="url"
-                required
-                value={drafts[kind]}
-                onChange={(event) =>
-                  setDrafts({ ...drafts, [kind]: event.target.value })
-                }
-                placeholder={text.placeholder}
-                aria-label={
-                  kind === "addon" ? "Addon manifest URL" : "Torznab feed URL"
+    <SettingsSection
+      title="Torrent indexers"
+      hint="Jackett, Prowlarr or any Torznab feed, for every account. This server does the searching, so LAN addresses work."
+    >
+      <form
+        className="source-add"
+        onSubmit={async (event) => {
+          event.preventDefault();
+          const added = await run("add", () =>
+            send("/api/admin/sources", "POST", {
+              url: drafts.url,
+              apiKey: drafts.key,
+            }),
+          );
+          if (added) setDrafts({ url: "", key: "" });
+        }}
+      >
+        <input
+          id="source-torznab"
+          type="url"
+          required
+          value={drafts.url}
+          onChange={(event) =>
+            setDrafts({ ...drafts, url: event.target.value })
+          }
+          placeholder="https://jackett.example.com/api/v2.0/indexers/all/results/torznab/api"
+          aria-label="Torznab feed URL"
+        />
+        <input
+          id="source-key"
+          className="source-key"
+          value={drafts.key}
+          onChange={(event) =>
+            setDrafts({ ...drafts, key: event.target.value })
+          }
+          placeholder="API key (optional)"
+          aria-label="Indexer API key"
+          autoComplete="off"
+        />
+        <button className="label-add" disabled={busy === "add"}>
+          {busy === "add" ? "Checking…" : "Add"}
+        </button>
+      </form>
+      {error && (
+        <p className="source-error" role="alert">
+          {error}
+        </p>
+      )}
+      {sources.length > 0 ? (
+        <Reorder
+          items={sources}
+          id={(s) => s.id}
+          label={(s) => s.name}
+          onMove={(next, done) => {
+            setData((d) => d && { ...d, sources: next });
+            if (done)
+              void run("order", () =>
+                send("/api/admin/sources/order", "PUT", {
+                  ids: next.map((s) => s.id),
+                }),
+              );
+          }}
+        >
+          {(source) => (
+            <>
+              <span className="reorder-name">
+                {source.name}
+                <small>
+                  {source.url}
+                  {source.hasKey && " · API key set"}
+                </small>
+              </span>
+              <Switch
+                label={`Use ${source.name}`}
+                checked={source.enabled}
+                onChange={(enabled) =>
+                  void run(source.id, () =>
+                    send(`/api/admin/sources/${source.id}`, "PATCH", {
+                      enabled,
+                    }),
+                  )
                 }
               />
-              {kind === "torznab" && (
-                <input
-                  id="source-key"
-                  className="source-key"
-                  value={drafts.key}
-                  onChange={(event) =>
-                    setDrafts({ ...drafts, key: event.target.value })
-                  }
-                  placeholder="API key (optional)"
-                  aria-label="Indexer API key"
-                  autoComplete="off"
-                />
-              )}
-              <button className="label-add" disabled={busy === `add-${kind}`}>
-                {busy === `add-${kind}` ? "Checking…" : "Add"}
-              </button>
-            </form>
-            {error?.kind === kind && (
-              <p className="source-error" role="alert">
-                {error.text}
-              </p>
-            )}
-            {mine.length > 0 ? (
-              <Reorder
-                items={mine}
-                id={(s) => s.id}
-                label={(s) => s.name}
-                onMove={order}
+              <button
+                className="source-icon danger"
+                aria-label={`Remove ${source.name}`}
+                title="Remove"
+                disabled={busy === source.id}
+                onClick={() =>
+                  void run(source.id, () =>
+                    send(`/api/admin/sources/${source.id}`, "DELETE"),
+                  )
+                }
               >
-                {(source) => (
-                  <>
-                    <span className="reorder-name">
-                      {source.name}
-                      <small>
-                        {source.url}
-                        {source.hasKey && " · API key set"}
-                      </small>
-                    </span>
-                    <Switch
-                      label={`Use ${source.name}`}
-                      checked={source.enabled}
-                      onChange={(enabled) =>
-                        void run(kind, source.id, () =>
-                          send(`/api/admin/sources/${source.id}`, "PATCH", {
-                            enabled,
-                          }),
-                        )
-                      }
-                    />
-                    <button
-                      className="source-icon danger"
-                      aria-label={`Remove ${source.name}`}
-                      title="Remove"
-                      disabled={busy === source.id}
-                      onClick={() =>
-                        void run(kind, source.id, () =>
-                          send(`/api/admin/sources/${source.id}`, "DELETE"),
-                        )
-                      }
-                    >
-                      <Icon name="close" size={16} />
-                    </button>
-                  </>
-                )}
-              </Reorder>
-            ) : (
-              !(kind === "addon" && data?.fixed.length) && (
-                <p className="source-empty">{data ? text.empty : "Loading…"}</p>
-              )
-            )}
-            {kind === "addon" &&
-              data?.fixed.map((url) => (
-                <p className="source-fixed" key={url}>
-                  <span className="reorder-name">
-                    Built-in addon
-                    <small>
-                      {new URL(url).hostname} · set in the server's .env
-                    </small>
-                  </span>
-                  <span className="label-muted">Always on</span>
-                </p>
-              ))}
-          </SettingsSection>
-        );
-      })}
-    </>
+                <Icon name="close" size={16} />
+              </button>
+            </>
+          )}
+        </Reorder>
+      ) : (
+        <p className="source-empty">
+          {data ? "No indexers added yet" : "Loading…"}
+        </p>
+      )}
+    </SettingsSection>
   );
 }
 function Login({
@@ -4304,7 +4381,7 @@ function MovieDialog({
   const [view, setView] = useState<"details" | "streams">(start ?? "details");
   const [moved, setMoved] = useState(false);
   const [detail, setDetail] = useState<MovieDetail | "failed">();
-  // "off" means the server has no stream addons configured
+  // "off" means the user has no addons and the server no indexers
   const [found, setFound] = useState<MovieStream[] | "off" | "failed">();
   const [tab, setTab] = useState<"streams" | "reviews">("streams");
   const [expanded, setExpanded] = useState(false);
@@ -4319,28 +4396,31 @@ function MovieDialog({
   }, []);
   useEffect(() => {
     const cancel = new AbortController();
-    const live = () => !cancel.signal.aborted;
     api<MovieDetail>(`/api/movie/${movie.id}`, {}, cancel.signal)
-      .then((value) => {
-        setDetail(value);
-        if (!value.imdbId) return setFound([]);
-        api<MovieStream[]>(`/api/streams/${value.imdbId}`, {}, cancel.signal)
-          .then(setFound)
-          .catch((e) => {
-            if (live())
-              setFound(
-                e instanceof ApiError && e.status === 404 ? "off" : "failed",
-              );
-          });
-      })
+      .then(setDetail)
       .catch(() => {
-        if (live()) {
-          setDetail("failed");
-          setFound("failed");
-        }
+        if (cancel.signal.aborted) return;
+        setDetail("failed");
+        setFound("failed");
       });
     return () => cancel.abort();
   }, [movie.id]);
+  // the user's own addons, asked by this browser; an install from the
+  // picker changes the list and the sheet looks again
+  const addons = useAddons(userId);
+  const [picker, setPicker] = useState(false);
+  const imdbId = typeof detail === "object" ? detail.imdbId : undefined;
+  useEffect(() => {
+    if (typeof detail !== "object" || addons === undefined) return;
+    if (!imdbId) return setFound([]);
+    if (addons === "failed") return setFound("failed");
+    const cancel = new AbortController();
+    setFound(undefined);
+    findStreams(addons, imdbId, cancel.signal)
+      .then((value) => !cancel.signal.aborted && setFound(value))
+      .catch(() => !cancel.signal.aborted && setFound("failed"));
+    return () => cancel.abort();
+  }, [detail, imdbId, addons]);
   const update = (next: MovieMark) => {
     setMark(next);
     saveMark(userId, movie, next);
@@ -4605,13 +4685,13 @@ function MovieDialog({
             found === undefined ? (
               <p className="movie-empty">Looking for streams…</p>
             ) : found === "off" ? (
-              <p className="movie-empty">
-                No stream sources are set up.
-                <small>
-                  An admin can add Stremio addons or Torznab indexers in
-                  Settings.
-                </small>
-              </p>
+              <div className="movie-empty">
+                No streams available for this title.
+                <small>Install streaming addons to get torrent streams.</small>
+                <button className="addon-setup" onClick={() => setPicker(true)}>
+                  Set up addons
+                </button>
+              </div>
             ) : found === "failed" ? (
               <p className="movie-empty">Streams could not be loaded.</p>
             ) : !streamList.length ? (
@@ -4666,6 +4746,12 @@ function MovieDialog({
           )}
         </div>
       </div>
+      {picker && (
+        <AddonWizard
+          installed={Array.isArray(addons) ? addons.map((a) => a.url) : []}
+          onClose={() => setPicker(false)}
+        />
+      )}
     </dialog>
   );
 }

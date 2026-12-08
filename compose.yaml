@@ -20,7 +20,6 @@ services:
       WEBTOR_URL: http://webtor:8080
       WEBTOR_API_KEY: ${WEBTOR_API_KEY:-}
       TMDB_API_KEY: ${TMDB_API_KEY:-}
-      STREAM_ADDONS: ${STREAM_ADDONS:-}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@localhost.test}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Run node scripts/init-env.mjs}
       SESSION_SECRET: ${SESSION_SECRET:?Run node scripts/init-env.mjs}

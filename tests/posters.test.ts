@@ -1,15 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  streamNumbers,
   parseRelease,
-  streamTags,
   toDetail,
   toItems,
-  torrentStreams,
   torznabStreams,
 } from "../server/posters.js";
-import { configuration } from "../server/config.js";
+import {
+  streamNumbers,
+  streamTags,
+  torrentStreams,
+} from "../shared/streams.js";
 
 test("lists keep only films already out", () => {
   const film = (id: number, release_date?: string) => ({
@@ -58,19 +59,6 @@ test("addon streams keep only torrents with a valid infohash", () => {
   );
   assert.deepEqual(torrentStreams({ streams: "nope" }), []);
   assert.deepEqual(torrentStreams(null), []);
-});
-
-test("STREAM_ADDONS keeps commas inside an addon URL", () => {
-  const { STREAM_ADDONS } = configuration({
-    ADMIN_PASSWORD: "x".repeat(12),
-    SESSION_SECRET: "x".repeat(32),
-    STREAM_ADDONS:
-      "https://torrentio.strem.fun/qualityfilter=scr,cam,unknown/manifest.json, https://b.test/manifest.json",
-  });
-  assert.deepEqual(STREAM_ADDONS, [
-    "https://torrentio.strem.fun/qualityfilter=scr,cam,unknown/manifest.json",
-    "https://b.test/manifest.json",
-  ]);
 });
 
 test("stream tags come from the addon's release text", () => {

@@ -421,3 +421,46 @@ test("admins set the free-space reserve from Settings, overriding .env", async (
   const storage = await (await request("/api/admin/storage")).json();
   assert.equal(storage.data.limits.minFreeBytes, 7e9);
 });
+
+test("each user keeps their own addons; the server stores, never fetches, them", async () => {
+  const add = (addons: unknown) => request("/api/addons", "POST", { addons });
+  assert.equal(
+    (await add([{ url: "javascript:alert(1)", name: "Bad" }])).status,
+    400,
+  );
+  const saved = await add([
+    { url: "stremio://addon.test/manifest.json", name: "Test addon" },
+    { url: "https://addon.test/manifest.json", name: "Duplicate" },
+  ]);
+  assert.equal(saved.status, 200);
+  const list = (await saved.json()).data;
+  assert.deepEqual(
+    list.map((a: { url: string; name: string }) => [a.url, a.name]),
+    [["https://addon.test/manifest.json", "Test addon"]],
+  );
+  const off = await request(`/api/addons/${list[0].id}`, "PATCH", {
+    enabled: false,
+  });
+  assert.equal((await off.json()).data[0].enabled, false);
+  // another account sees none of them and can't touch them
+  const adminCookie = cookie,
+    adminCsrf = csrf;
+  const login = await request("/api/login", "POST", {
+    email: "viewer@localhost.test",
+    password: "other-user-password",
+  });
+  cookie = login.headers.get("set-cookie")!.split(";")[0];
+  csrf = (await login.json()).data.csrfToken;
+  assert.deepEqual((await (await request("/api/addons")).json()).data, []);
+  assert.equal(
+    (await request(`/api/addons/${list[0].id}`, "PATCH", { enabled: true }))
+      .status,
+    404,
+  );
+  cookie = adminCookie;
+  csrf = adminCsrf;
+  // no indexers configured: an empty list, not an error
+  const streams = await request("/api/streams/tt1234567");
+  assert.equal(streams.status, 200);
+  assert.deepEqual((await streams.json()).data, []);
+});

@@ -12,16 +12,6 @@ export function configuration(env: NodeJS.ProcessEnv = process.env) {
       WEBTOR_URL: z.string().url().default("http://127.0.0.1:8080"),
       WEBTOR_API_KEY: z.string().default(""),
       TMDB_API_KEY: z.string().default(""),
-      STREAM_ADDONS: z
-        .string()
-        .default("")
-        // a comma separates addons only before the next URL; Torrentio
-        // options use commas inside one (qualityfilter=scr,cam)
-        .transform((list) =>
-          list.split(/,(?=\s*https?:\/\/)/).map((url) => url.trim()),
-        )
-        .pipe(z.array(z.string().url().or(z.literal(""))))
-        .transform((list) => list.filter(Boolean)),
       DATABASE_URL: z.string().default(""),
       DATA_DIR: z.string().default(".data"),
       CACHE_DIR: z.string().default(""),

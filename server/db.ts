@@ -114,4 +114,16 @@ const migrations: [number, string[]][] = [
       `INSERT INTO schema_migrations(version) VALUES (3) ON CONFLICT DO NOTHING`,
     ],
   ],
+  [
+    4,
+    [
+      // Stremio addons belong to each user, not the server: the user picks
+      // them and their browser asks them for streams
+      `CREATE TABLE IF NOT EXISTS user_addons (id text PRIMARY KEY,user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,url text NOT NULL,name text NOT NULL,enabled boolean NOT NULL DEFAULT true,position integer NOT NULL DEFAULT 0,created_at timestamptz DEFAULT now(),UNIQUE (user_id,url))`,
+      // the admin's server-wide addons become the admins' own
+      `INSERT INTO user_addons(id,user_id,url,name,enabled,position) SELECT md5(u.id||s.id),u.id,s.url,s.name,s.enabled,s.position FROM stream_sources s CROSS JOIN users u WHERE s.kind='addon' AND u.admin ON CONFLICT DO NOTHING`,
+      `DELETE FROM stream_sources WHERE kind='addon'`,
+      `INSERT INTO schema_migrations(version) VALUES (4) ON CONFLICT DO NOTHING`,
+    ],
+  ],
 ];

@@ -1,8 +1,8 @@
 import { AppError } from "./errors.js";
 import { boundedJson, boundedText } from "./http.js";
-import { LANGUAGES } from "../shared/languages.js";
 import { magnet } from "./validation.js";
 import { parseRelease } from "../shared/release.js";
+import { streamTags } from "../shared/streams.js";
 import type {
   DiscoverItem,
   MovieDetail,
@@ -300,80 +300,6 @@ export async function movieDetail(key: string, id: number) {
   details.set(id, { at: Date.now(), movie: detail });
   return detail;
 }
-// release-name conventions; the first matching quality wins
-const QUALITIES: [string, RegExp][] = [
-  ["4K", /\b(2160p|4k|uhd)\b/i],
-  ["1080p", /\b1080p\b/i],
-  ["720p", /\b720p\b/i],
-  ["480p", /\b(480p|576p)\b/i],
-];
-const FEATURES: [string, RegExp][] = [
-  ["video:DV", /\b(dv|dovi|dolby[ .]?vision)\b/i],
-  ["video:HDR", /\bhdr(10\+?)?\b/i],
-  ["video:HEVC", /\b(hevc|x265|h\.?265)\b/i],
-  ["video:H.264", /\b(x264|h[ .]?264|avc)\b/i],
-  // channels: "DDP5.1", "5 1", never a "💾 5.1 GB" size
-  ["audio:Atmos", /\batmos\b/i],
-  ["audio:7.1", /(?<![\d.])7[ .]1(?![\d.]|\s*[KMGT]B)/i],
-  ["audio:5.1", /(?<![\d.])5[ .]1(?![\d.]|\s*[KMGT]B)/i],
-  ["source:WEB-DL", /\bweb-?(dl|rip)\b/i],
-  ["source:BluRay", /\b(blu-?ray|bd-?(rip|remux)|br-?rip)\b/i],
-  ["source:DVDRip", /\bdvd/i],
-];
-/** "group:label" tags the stream filters are built from */
-export function streamTags(name: string, title: string) {
-  const text = `${name}\n${title}`;
-  const tags = new Set<string>();
-  const addon = name.split("\n")[0].trim();
-  if (addon) tags.add(`addon:${addon}`);
-  const quality = QUALITIES.find(([, pattern]) => pattern.test(text));
-  if (quality) tags.add(`quality:${quality[0]}`);
-  for (const [tag, pattern] of FEATURES) if (pattern.test(text)) tags.add(tag);
-  for (const [flag] of text.matchAll(/\p{RI}\p{RI}/gu)) {
-    const code = String.fromCharCode(
-      ...[...flag].map((c) => c.codePointAt(0)! - 0x1f1e6 + 97),
-    );
-    tags.add(`lang:${LANGUAGES[code] ?? code.toUpperCase()}`);
-  }
-  return [...tags];
-}
-
-const UNITS: Record<string, number> = { KB: 1, MB: 2, GB: 3, TB: 4 };
-/** seeds and size from Torrentio-style "👤 61 💾 2.4 GB" lines */
-export function streamNumbers(title: string) {
-  const seeds = /👤\s*(\d+)/u.exec(title);
-  const size = /💾\s*([\d.]+)\s*([KMGT]B)/iu.exec(title);
-  return {
-    seeds: seeds ? Number(seeds[1]) : undefined,
-    bytes: size
-      ? Math.round(Number(size[1]) * 1000 ** UNITS[size[2].toUpperCase()])
-      : undefined,
-  };
-}
-
-/** Stremio addon stream lists, kept to torrents (an infohash, not a URL). */
-export function torrentStreams(body: unknown): MovieStream[] {
-  const streams = (body as { streams?: unknown })?.streams;
-  if (!Array.isArray(streams)) return [];
-  return streams.flatMap((stream): MovieStream[] => {
-    const { infoHash, name, title, description } = stream ?? {};
-    if (typeof infoHash !== "string" || !/^[a-f\d]{40}$/i.test(infoHash))
-      return [];
-    const text = typeof title === "string" ? title : description;
-    const label = typeof name === "string" ? name.slice(0, 120) : "";
-    const release = typeof text === "string" ? text.slice(0, 500) : "";
-    return [
-      {
-        infoHash: infoHash.toLowerCase(),
-        name: label,
-        title: release,
-        tags: streamTags(label, release),
-        ...streamNumbers(release),
-      },
-    ];
-  });
-}
-
 const XML_ENTITIES: Record<string, string> = {
   amp: "&",
   lt: "<",
@@ -458,89 +384,50 @@ const torznabUrl = (
   if (source.apiKey) url.searchParams.set("apikey", source.apiKey);
   return url;
 };
-const addonBase = (url: string) => url.replace(/\/(manifest\.json)?$/, "");
 export interface StreamSourceRow {
-  kind: "addon" | "torznab";
   url: string;
   name: string;
   apiKey: string;
 }
-/** Checks a new source answers like one and returns the name it goes by. */
-export async function probeSource(source: StreamSourceRow) {
+/** Checks a new indexer answers like one and returns the name it goes by. */
+export async function probeIndexer(source: StreamSourceRow) {
   const unreachable = (detail: string) =>
     new AppError(422, "SOURCE_UNREACHABLE", detail);
-  if (source.kind === "addon") {
-    const response = await fetch(`${addonBase(source.url)}/manifest.json`, {
-      headers: { Accept: "application/json" },
-      signal: AbortSignal.timeout(10000),
-    }).catch(() => null);
-    if (!response?.ok)
-      throw unreachable("That address didn't return an addon manifest.");
-    const manifest = await boundedJson<{
-      name?: unknown;
-      types?: unknown;
-      resources?: unknown;
-    }>(response).catch(() => null);
-    const resources = Array.isArray(manifest?.resources)
-      ? manifest.resources
-      : [];
-    const stream = resources.find(
-      (r) => (typeof r === "string" ? r : r?.name) === "stream",
-    );
-    const types = [
-      ...(Array.isArray(manifest?.types) ? manifest.types : []),
-      ...(Array.isArray(stream?.types) ? stream.types : []),
-    ];
-    if (!stream || !types.includes("movie"))
-      throw unreachable("That addon doesn't provide movie streams.");
-    return typeof manifest?.name === "string" && manifest.name.trim()
-      ? manifest.name.trim().slice(0, 80)
-      : new URL(source.url).hostname;
-  }
   const response = await fetch(torznabUrl(source, { t: "caps" }), {
     signal: AbortSignal.timeout(10000),
   }).catch(() => null);
   const caps = response?.ok
     ? await boundedText(response, 500_000).catch(() => "")
     : "";
-  if (/<error\b/.test(caps))
+  if (/<error/.test(caps))
     throw unreachable(
-      xmlText(/\bdescription="([^"]*)"/.exec(caps)?.[1] ?? "") ||
+      xmlText(/description="([^"]*)"/.exec(caps)?.[1] ?? "") ||
         "The indexer refused the request. Check the API key.",
     );
-  if (!/<caps\b/.test(caps))
+  if (!/<caps/.test(caps))
     throw unreachable("That address didn't answer like a Torznab feed.");
-  const title = /<server\b[^>]*\btitle="([^"]*)"/.exec(caps)?.[1];
+  const title = /<server[^>]*title="([^"]*)"/.exec(caps)?.[1];
   return (title && xmlText(title).slice(0, 80)) || new URL(source.url).hostname;
 }
 
-// sources come from the admin's settings and STREAM_ADDONS; the browser
-// never picks where the server fetches
-export async function streams(sources: StreamSourceRow[], imdbId: string) {
+// only the admin's Torznab indexers: they send no CORS headers, so the browser
+// can't ask them itself. Stremio addons are each user's own and are fetched
+// by the user's browser, never by this server.
+export async function indexerStreams(
+  sources: StreamSourceRow[],
+  imdbId: string,
+) {
   const lists = await Promise.all(
     sources.map(async (source) => {
-      if (source.kind === "torznab") {
-        // the Torznab spec gives the IMDb id without its "tt"
-        const response = await fetch(
-          torznabUrl(source, { t: "movie", imdbid: imdbId.slice(2) }),
-          { signal: AbortSignal.timeout(15000) },
-        ).catch(() => null);
-        if (!response?.ok) return [];
-        return torznabStreams(
-          await boundedText(response, 4_000_000).catch(() => ""),
-          source.name,
-        );
-      }
+      // the Torznab spec gives the IMDb id without its "tt"
       const response = await fetch(
-        `${addonBase(source.url)}/stream/movie/${imdbId}.json`,
-        {
-          headers: { Accept: "application/json" },
-          signal: AbortSignal.timeout(10000),
-        },
+        torznabUrl(source, { t: "movie", imdbid: imdbId.slice(2) }),
+        { signal: AbortSignal.timeout(15000) },
       ).catch(() => null);
       if (!response?.ok) return [];
-      return torrentStreams(
-        await boundedJson<unknown>(response, 2_000_000).catch(() => null),
+      return torznabStreams(
+        await boundedText(response, 4_000_000).catch(() => ""),
+        source.name,
       );
     }),
   );
