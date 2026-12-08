@@ -56,7 +56,6 @@ type Page =
   | "open"
   | "library"
   | "favorites"
-  | "downloads"
   | "settings"
   | "resource"
   | "movie"
@@ -66,7 +65,6 @@ const sections: Array<{ id: Page; label: string; icon: IconName }> = [
   { id: "streams", label: "Streams", icon: "play" },
   { id: "library", label: "Library", icon: "library" },
   { id: "favorites", label: "Watch list", icon: "bookmark" },
-  { id: "downloads", label: "Downloads", icon: "download" },
 ];
 const settingsSection: (typeof sections)[number] = {
   id: "settings",
@@ -99,6 +97,12 @@ function pathOf({ page, watching, resource }: Route) {
 }
 function currentRoute(): Route {
   const saved = history.state as Route | null;
+  // Downloads moved into Streams: an old link or history entry lands there
+  if (
+    (saved?.page as string) === "downloads" ||
+    location.pathname === "/downloads"
+  )
+    return { page: "streams" };
   if (
     saved?.page &&
     (saved.page !== "movie" || saved.watching) &&
@@ -215,6 +219,58 @@ function App() {
   useEffect(() => {
     setDownloads(session ? loadDownloads(session.user.id) : []);
   }, [session]);
+  // the page can't see the browser's own downloads, but the server knows when
+  // it has sent a file's last byte: ask it while any is under way
+  const [liveDownloads, setLiveDownloads] = useState<
+    Record<string, DownloadLive>
+  >({});
+  const downloadsNow = useRef(downloads);
+  downloadsNow.current = downloads;
+  const watchedTags = downloads
+    .filter(
+      (item) =>
+        item.tag &&
+        !item.ended &&
+        Date.now() - Date.parse(item.at) < DOWNLOAD_WATCH,
+    )
+    .map((item) => item.tag)
+    .join(",");
+  useEffect(() => {
+    if (!watchedTags || !session) return;
+    const userId = session.user.id;
+    const check = async () => {
+      const states = await api<Record<string, DownloadState>>(
+        `/api/downloads?tags=${watchedTags}`,
+      ).catch(() => null);
+      if (!states) return;
+      const live: Record<string, DownloadLive> = {};
+      const ended: DownloadItem[] = [];
+      for (const [tag, state] of Object.entries(states)) {
+        if (state.state === "sending") live[tag] = state;
+        else {
+          const item = downloadsNow.current.find((each) => each.tag === tag);
+          if (item)
+            ended.push({ ...item, ended: state.state, endedAt: state.at });
+        }
+      }
+      setLiveDownloads(live);
+      if (!ended.length) return;
+      const next = downloadsNow.current.map(
+        (item) => ended.find((each) => each.id === item.id) ?? item,
+      );
+      saveDownloads(userId, next);
+      setDownloads(next);
+      const last = ended[ended.length - 1];
+      setNotice(
+        last.ended === "done"
+          ? `“${last.name}” has finished downloading.`
+          : `“${last.name}” stopped before it finished.`,
+      );
+    };
+    void check();
+    const timer = setInterval(check, 2000);
+    return () => clearInterval(timer);
+  }, [watchedTags, session]);
   const checkHealth = useCallback(async () => {
     try {
       setHealth(await api<Health>("/api/health"));
@@ -275,6 +331,8 @@ function App() {
     setError("");
     const state = { page: next, ...data };
     const path = pathOf(state);
+    // a new page opens at its top, not at the last one's scroll depth
+    if (path !== location.pathname) window.scrollTo({ top: 0 });
     try {
       // the same page again replaces, so the sidebar doesn't stack history
       if (path === location.pathname) history.replaceState(state, "", path);
@@ -462,7 +520,11 @@ function App() {
           items.map((item) =>
             // the server bumps updatedAt too; history is ordered by it
             item.id === entry!.id
-              ? { ...item, progress: value, updatedAt: new Date().toISOString() }
+              ? {
+                  ...item,
+                  progress: value,
+                  updatedAt: new Date().toISOString(),
+                }
               : item,
           ),
         );
@@ -477,30 +539,35 @@ function App() {
     const url = file
       ? fileUrl(resource.id, file.id)
       : `/api/torrents/${encodeURIComponent(resource.id)}/archive`;
-    const id = `${resource.id}:${file?.id ?? "archive"}`;
+    startDownload({
+      id: `${resource.id}:${file?.id ?? "archive"}`,
+      name: file?.name ?? `${resource.name}.zip`,
+      url,
+    });
+  }
+  /** hands a file to the browser, tagged so the server can say when it's done */
+  function startDownload({
+    id,
+    name,
+    url,
+  }: Pick<DownloadItem, "id" | "name" | "url">) {
+    const tag = crypto.randomUUID();
     const userId = session?.user.id;
     setDownloads((items) => {
       const next = [
-        {
-          id,
-          name: file?.name ?? `${resource.name}.zip`,
-          url,
-          at: new Date().toISOString(),
-        },
+        { id, name, url, tag, at: new Date().toISOString() },
         ...items.filter((item) => item.id !== id),
       ].slice(0, MAX_SAVED_DOWNLOADS);
       if (userId) saveDownloads(userId, next);
       return next;
     });
     const link = document.createElement("a");
-    link.href = url;
-    link.download = file?.name ?? `${resource.name}.zip`;
+    link.href = `${url}${url.includes("?") ? "&" : "?"}dl=${tag}`;
+    link.download = name;
     document.body.appendChild(link);
     link.click();
     link.remove();
-    setNotice(
-      "Download requested. Follow its progress in your browser’s downloads.",
-    );
+    setNotice("Download started. Streams shows when it has finished.");
   }
   function clearDownloads() {
     setDownloads([]);
@@ -754,7 +821,11 @@ function App() {
           )}
           {page === "favorites" && (
             <div className="streams">
-              <WatchList userId={session.user.id} onWatch={watch} />
+              <WatchList
+                userId={session.user.id}
+                onWatch={watch}
+                onBrowse={() => navigate("library")}
+              />
               {library.some((item) => item.favorite) && (
                 <section
                   className="flix-activity"
@@ -839,6 +910,18 @@ function App() {
               }}
               onResume={(entry) => void resume(entry)}
               onBrowse={() => navigate("library")}
+              onPaste={() => {
+                navigate("open");
+                // Home renders in this same click, so its field is there now
+                requestAnimationFrame(() =>
+                  document.getElementById("magnet")?.focus(),
+                );
+              }}
+              onWatch={watch}
+              downloads={downloads}
+              liveDownloads={liveDownloads}
+              onDownloadAgain={startDownload}
+              onClearDownloads={clearDownloads}
               onRemove={(entry) =>
                 void perform(async () => {
                   // a starred torrent stays starred; only its place is forgotten
@@ -927,23 +1010,6 @@ function App() {
                   Remove from workspace
                 </button>
               </div>
-            </>
-          )}
-          {page === "downloads" && (
-            <>
-              <div className="page-heading compact-heading">
-                <h1>Downloads</h1>
-                <p>Files you have requested in this browser.</p>
-              </div>
-              {downloads.length ? (
-                <DownloadsList items={downloads} onClear={clearDownloads} />
-              ) : (
-                <Empty
-                  icon="download"
-                  title="No downloads requested"
-                  detail="Open a torrent and download any file, or the entire archive."
-                />
-              )}
             </>
           )}
           {page === "settings" && (
@@ -2065,7 +2131,20 @@ interface DownloadItem {
   url: string;
   /** ISO time it was requested */
   at: string;
+  /** the name the server knows this request by, to ask how it went */
+  tag?: string;
+  /** how it ended, once the server said */
+  ended?: "done" | "stopped";
+  endedAt?: string;
 }
+/** GET /api/downloads: a tagged download still sending, or how it ended */
+type DownloadState =
+  | { state: "sending"; done: number; total: number | null; rate: number }
+  | { state: "done" | "stopped"; at: string };
+type DownloadLive = Extract<DownloadState, { state: "sending" }>;
+// a download not heard of in this long (the server restarted, or the browser
+// never started it) stops being asked about
+const DOWNLOAD_WATCH = 6 * 3600 * 1000;
 // Downloads are remembered per account in this browser. The URLs are app
 // routes that still need the session cookie, so nothing secret is stored.
 const MAX_SAVED_DOWNLOADS = 200;
@@ -2135,123 +2214,6 @@ function requestedAt(iso: string) {
   return date.toDateString() === new Date().toDateString()
     ? time
     : `${date.toLocaleDateString(undefined, { month: "short", day: "numeric" })}, ${time}`;
-}
-function DownloadsList({
-  items,
-  onClear,
-}: {
-  items: DownloadItem[];
-  onClear: () => void;
-}) {
-  const paged = usePages(items, ROW_HEIGHT.file);
-  const [confirming, setConfirming] = useState(false);
-  const cancel = useRef<HTMLButtonElement>(null);
-  // asking moves focus to the safe answer
-  useEffect(() => {
-    if (confirming) cancel.current?.focus();
-  }, [confirming]);
-  const count = `${items.length} ${items.length === 1 ? "download" : "downloads"}`;
-  return (
-    <>
-      <div className="list-toolbar">
-        <span className="muted">{count}</span>
-        {confirming ? (
-          <div
-            className="confirm-clear"
-            role="group"
-            aria-label="Confirm clearing the download list"
-            onKeyDown={(event) => {
-              if (event.key === "Escape") setConfirming(false);
-            }}
-          >
-            <span>Clear {count} from this list?</span>
-            <button
-              ref={cancel}
-              className="button quiet"
-              onClick={() => setConfirming(false)}
-            >
-              Cancel
-            </button>
-            <button
-              className="button danger"
-              onClick={() => {
-                setConfirming(false);
-                onClear();
-              }}
-            >
-              Clear
-            </button>
-          </div>
-        ) : (
-          <div className="toolbar-tools">
-            <button
-              className="button quiet"
-              onClick={() => exportDownloads(items)}
-            >
-              <Icon name="upload" size={16} />
-              Export list
-            </button>
-            <button
-              className="button quiet"
-              onClick={() => setConfirming(true)}
-            >
-              <Icon name="close" size={16} />
-              Clear list
-            </button>
-          </div>
-        )}
-      </div>
-      <div className="paged" ref={paged.box}>
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>File</th>
-                <th>Requested</th>
-                <th>
-                  <span className="sr-only">Actions</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {paged.rows.map((item) => (
-                <tr key={item.id}>
-                  <td>
-                    <span className="file-title">
-                      <Icon name="file" />
-                      {item.name}
-                    </span>
-                  </td>
-                  <td className="muted">{requestedAt(item.at)}</td>
-                  <td>
-                    <a
-                      className="button quiet"
-                      href={item.url}
-                      download={item.name}
-                    >
-                      <Icon name="download" size={16} />
-                      Retry
-                    </a>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-      <Pager
-        page={paged.page}
-        pages={paged.pages}
-        perPage={paged.perPage}
-        total={items.length}
-        onPage={paged.setPage}
-      />
-      <p className="fine-print">
-        Your browser manages download progress, pause, resume, and completion.
-        Requests listed here are not completion confirmations.
-      </p>
-    </>
-  );
 }
 const resumeAt = (seconds: number) =>
   `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
@@ -2477,9 +2439,11 @@ const listSortKey = (userId: string) => `torrently.listSort.${userId}`;
 function WatchList({
   userId,
   onWatch,
+  onBrowse,
 }: {
   userId: string;
   onWatch: (pick: Watching) => void;
+  onBrowse: () => void;
 }) {
   const [marks, setMarks] = useState(() => loadMarks(userId));
   const [movie, setMovie] = useState<{
@@ -2584,7 +2548,11 @@ function WatchList({
             </div>
           </div>
           {reel.length > 1 && (
-            <div className="hero-dots flix-dots" role="tablist" aria-label="On your watch list">
+            <div
+              className="hero-dots flix-dots"
+              role="tablist"
+              aria-label="On your watch list"
+            >
               {reel.map((item, i) => (
                 <button
                   key={item.id}
@@ -2598,20 +2566,44 @@ function WatchList({
             </div>
           )}
         </section>
-      ) : (
+      ) : saved.length ? (
         <div className="page-heading compact-heading">
           <h1>Watch list</h1>
           <p>Movies you saved, and the torrents you starred.</p>
         </div>
+      ) : (
+        // nothing saved: an invitation, its posters one tap from the bookmark
+        <Welcome
+          id="watchlist-welcome"
+          heading={
+            <>
+              Save it now. <span>Watch it later.</span>
+            </>
+          }
+          lede="Tap the bookmark on any film and it waits here, ready when you are."
+          userId={userId}
+          onWatch={onWatch}
+          onClosed={() => setMarks(loadMarks(userId))}
+          actions={
+            <button className="welcome-button primary" onClick={onBrowse}>
+              <Icon name="library" size={18} />
+              Browse the library
+            </button>
+          }
+        />
       )}
-      {saved.length ? (
+      {saved.length > 0 && (
         <section className="flix-row" aria-labelledby="watchlist-saved">
           <div className="flix-row-head">
             <h2 id="watchlist-saved">
               My list <span className="flix-count">{saved.length}</span>
             </h2>
             {saved.length > 1 && (
-              <SortSelect value={sort} options={listSorts} onChange={pickSort} />
+              <SortSelect
+                value={sort}
+                options={listSorts}
+                onChange={pickSort}
+              />
             )}
           </div>
           <div className="flix-grid">
@@ -2656,13 +2648,6 @@ function WatchList({
             ))}
           </div>
         </section>
-      ) : (
-        <Empty
-          icon="bookmark"
-          title="Nothing saved yet"
-          detail="Tap the bookmark on any movie to keep it here for later."
-          compact
-        />
       )}
       {movie && (
         <MovieDialog
@@ -2774,7 +2759,7 @@ function PosterRow({
           aria-label={`Scroll ${title} back`}
           onClick={() => page(-1)}
         >
-          <Icon name="chevron" size={22} />
+          <Icon name="chevron" size={34} />
         </button>
         <div className="poster-row-track" ref={track} aria-busy={!items}>
           {items
@@ -2813,7 +2798,7 @@ function PosterRow({
           aria-label={`Scroll ${title} forward`}
           onClick={() => page(1)}
         >
-          <Icon name="chevron" size={22} />
+          <Icon name="chevron" size={34} />
         </button>
       </div>
     </section>
@@ -2826,7 +2811,6 @@ function PosterRow({
 const browseRows = [
   { id: "popular", label: "Popular on Torrently" },
   { id: "now_playing", label: "In theaters now" },
-  { id: "upcoming", label: "Coming soon" },
   { id: "top_rated", label: "Critically acclaimed" },
 ] as const;
 const genres = [
@@ -2919,8 +2903,7 @@ function Browse({
     )
       .then((items) => setRows((next) => ({ ...next, [slot]: items })))
       .catch(() => {
-        if (!signal.aborted)
-          setRows((next) => ({ ...next, [slot]: "failed" }));
+        if (!signal.aborted) setRows((next) => ({ ...next, [slot]: "failed" }));
       });
   }, []);
   useEffect(() => {
@@ -4459,6 +4442,26 @@ function MovieDialog({
           </div>
           <div className="movie-credits">
             <dl>
+              {/* the credits hold their room while they load, so the sheet
+                  doesn't grow under the viewer a moment after it opens */}
+              {detail === undefined && (
+                <>
+                  <div aria-hidden="true">
+                    <dt>Director</dt>
+                    <dd>
+                      <span className="credit-line" style={{ width: "55%" }} />
+                    </dd>
+                  </div>
+                  <div aria-hidden="true">
+                    <dt>Cast</dt>
+                    <dd>
+                      <span className="credit-line" />
+                      <span className="credit-line" />
+                      <span className="credit-line" style={{ width: "70%" }} />
+                    </dd>
+                  </div>
+                </>
+              )}
               {info?.director && (
                 <div>
                   <dt>Director</dt>
@@ -5061,7 +5064,10 @@ function MoviePage({
                     <h3 id="watch-files">
                       Files <span>· {open.files.length.toLocaleString()}</span>
                     </h3>
-                    <button className="watch-change" onClick={() => onFiles(open)}>
+                    <button
+                      className="watch-change"
+                      onClick={() => onFiles(open)}
+                    >
                       <Icon name="folder" size={15} />
                       All files
                     </button>
@@ -5187,6 +5193,140 @@ const hueOf = (text: string) =>
   [...text].reduce((hash, char) => (hash * 31 + char.charCodeAt(0)) % 360, 7);
 const minutesLeft = ({ position, duration }: Progress) =>
   Math.max(1, Math.round((duration - position) / 60));
+// the fan's seats, outer left to outer right: trending #1 sits in the middle
+const FAN = [
+  { pick: 3, w: 196, x: -160, r: -15, z: 1, d: 380 },
+  { pick: 1, w: 220, x: -92, r: -7.5, z: 2, d: 290 },
+  { pick: 0, w: 252, x: 0, r: 0, z: 3, d: 200 },
+  { pick: 2, w: 220, x: 92, r: 7.5, z: 2, d: 320 },
+  { pick: 4, w: 196, x: 160, r: 15, z: 1, d: 420 },
+];
+// a page with nothing in it yet: an invitation, with this week's trending
+// films fanned out to start from
+function Welcome({
+  id,
+  heading,
+  lede,
+  actions,
+  start,
+  userId,
+  onWatch,
+  onClosed,
+}: {
+  id: string;
+  heading: ReactNode;
+  lede: string;
+  actions: ReactNode;
+  /** where a poster's movie sheet opens */
+  start?: "streams";
+  userId: string;
+  onWatch: (pick: Watching) => void;
+  /** the sheet closed: it may have saved or rated the film */
+  onClosed?: () => void;
+}) {
+  const [trending, setTrending] = useState<DiscoverItem[]>([]);
+  const [movie, setMovie] = useState<DiscoverItem | null>(null);
+  useEffect(() => {
+    const cancel = new AbortController();
+    api<DiscoverItem[]>("/api/discover/trending", {}, cancel.signal)
+      // only films already out: an unreleased one has no streams to find
+      .then((items) =>
+        setTrending(items.filter((item) => item.poster && !comingOn(item))),
+      )
+      // no fan is fine: the invitation stands on its own
+      .catch(() => {});
+    return () => cancel.abort();
+  }, []);
+  const seats = trending.length >= FAN.length ? FAN : [];
+  return (
+    <section className="welcome" aria-labelledby={id}>
+      <div className="welcome-copy">
+        <h1 id={id}>{heading}</h1>
+        <p className="welcome-lede">{lede}</p>
+        <div className="welcome-actions">{actions}</div>
+      </div>
+      <div className="welcome-fan" role="group" aria-label="Trending this week">
+        {seats.length > 0 && (
+          <>
+            <div className="welcome-stage">
+              <div className="welcome-glow" aria-hidden="true">
+                {seats.map((seat, i) => (
+                  <img
+                    key={seat.pick}
+                    className={`g${i + 1}`}
+                    src={`/api/image/w185/${trending[seat.pick].poster}`}
+                    alt=""
+                  />
+                ))}
+              </div>
+              <div className="welcome-floor" aria-hidden="true" />
+              {seats.map((seat, i) => {
+                const item = trending[seat.pick];
+                return (
+                  <button
+                    key={item.id}
+                    className={`welcome-slot s${i + 1}`}
+                    aria-label={`${item.title}, ${start ? "find streams" : "details"}`}
+                    style={
+                      {
+                        // board units: the stylesheet scales them to the column
+                        "--w": `${seat.w}`,
+                        "--x": `${seat.x}`,
+                        "--r": `${seat.r}deg`,
+                        "--z": seat.z,
+                        "--d": `${seat.d}ms`,
+                      } as CSSProperties
+                    }
+                    onClick={() => setMovie(item)}
+                  >
+                    <img src={`/api/image/w500/${item.poster}`} alt="" />
+                  </button>
+                );
+              })}
+            </div>
+            {/* under the cards, not over them: the words never shrink with
+                the fan, so on a phone they would run into its feet */}
+            <div className="welcome-captions">
+              {seats.map((seat, i) => {
+                const item = trending[seat.pick];
+                return (
+                  <div
+                    key={item.id}
+                    className={`welcome-caption c${i + 1}`}
+                    aria-hidden="true"
+                  >
+                    <strong>{item.title}</strong>
+                    <span>
+                      {[
+                        item.year,
+                        item.rating > 0 && `★ ${item.rating.toFixed(1)}`,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </>
+        )}
+      </div>
+      {movie && (
+        <MovieDialog
+          key={movie.id}
+          movie={movie}
+          start={start}
+          userId={userId}
+          onClose={() => {
+            setMovie(null);
+            onClosed?.();
+          }}
+          onWatch={onWatch}
+        />
+      )}
+    </section>
+  );
+}
 // what is playing now, what was left part-way, and everything watched
 function StreamsPage({
   userId,
@@ -5198,6 +5338,12 @@ function StreamsPage({
   onResume,
   onRemove,
   onBrowse,
+  onPaste,
+  onWatch,
+  downloads,
+  liveDownloads,
+  onDownloadAgain,
+  onClearDownloads,
 }: {
   userId: string;
   now: NowPlaying | null;
@@ -5208,6 +5354,12 @@ function StreamsPage({
   onResume: (entry: LibraryEntry) => void;
   onRemove: (entry: LibraryEntry) => void;
   onBrowse: () => void;
+  onPaste: () => void;
+  onWatch: (pick: Watching) => void;
+  downloads: DownloadItem[];
+  liveDownloads: Record<string, DownloadLive>;
+  onDownloadAgain: (item: DownloadItem) => void;
+  onClearDownloads: () => void;
 }) {
   // read on every render: a Stream from the movie page writes to it
   const art = loadArt(userId);
@@ -5247,9 +5399,7 @@ function StreamsPage({
       {now ? (
         <section className="flix-stage" aria-labelledby="streams-now">
           <div className="flix-watch-main">
-            <Suspense
-              fallback={<p className="muted">Loading media player…</p>}
-            >
+            <Suspense fallback={<p className="muted">Loading media player…</p>}>
               <Player
                 key={`${now.resource.id}:${now.file.id}`}
                 resource={now.resource}
@@ -5307,7 +5457,9 @@ function StreamsPage({
                             style={
                               movie
                                 ? undefined
-                                : ({ "--hue": hueOf(title(entry)) } as CSSProperties)
+                                : ({
+                                    "--hue": hueOf(title(entry)),
+                                  } as CSSProperties)
                             }
                           >
                             {movie && (
@@ -5327,7 +5479,9 @@ function StreamsPage({
                           </span>
                           <span className="flix-upnext-text">
                             <strong>{title(entry)}</strong>
-                            <small>{minutesLeft(entry.progress!)} min left</small>
+                            <small>
+                              {minutesLeft(entry.progress!)} min left
+                            </small>
                           </span>
                         </button>
                       </li>
@@ -5380,7 +5534,11 @@ function StreamsPage({
             </div>
           </div>
           {reel.length > 1 && (
-            <div className="hero-dots flix-dots" role="tablist" aria-label="Continue watching">
+            <div
+              className="hero-dots flix-dots"
+              role="tablist"
+              aria-label="Continue watching"
+            >
               {reel.map((entry, i) => (
                 <button
                   key={entry.id}
@@ -5394,30 +5552,39 @@ function StreamsPage({
             </div>
           )}
         </section>
+      ) : watched.length || downloads.length ? (
+        <div className="page-heading compact-heading">
+          <h1>Streams</h1>
+          <p>What is playing, what you watched, and what you downloaded.</p>
+        </div>
       ) : (
-        <>
-          <div className="page-heading compact-heading">
-            <h1>Streams</h1>
-            <p>What is playing, and everything you have watched.</p>
-          </div>
-          {/* the first visit: one invitation, not two empty boxes */}
-          {!watched.length && (
-            <section className="flix-empty" aria-labelledby="streams-empty">
-              <span className="flix-empty-icon" aria-hidden="true">
-                <Icon name="play" size={30} />
-              </span>
-              <h2 id="streams-empty">Nothing playing yet</h2>
-              <p>
-                Pick a film in the library and press Stream. It plays here,
-                and picks up where you left off next time.
-              </p>
-              <button className="flix-button white" onClick={onBrowse}>
-                <Icon name="library" size={19} />
-                Browse the library
+        // the first visit: one invitation, not two empty boxes
+        <Welcome
+          id="streams-welcome"
+          heading={
+            <>
+              Press play on <span>something good.</span>
+            </>
+          }
+          lede="Pick a film and press Stream. It plays here, and remembers where you stopped."
+          start="streams"
+          userId={userId}
+          onWatch={onWatch}
+          actions={
+            <>
+              <button className="welcome-button primary" onClick={onBrowse}>
+                <Icon name="library" size={18} />
+                {/* phones keep the short label, so both buttons fit one row */}
+                Browse <span className="welcome-long">the </span>library
               </button>
-            </section>
-          )}
-        </>
+              <button className="welcome-button" onClick={onPaste}>
+                <Icon name="magnet" size={18} />
+                Paste <span className="welcome-long">a </span>magnet
+                <span className="welcome-long"> link</span>
+              </button>
+            </>
+          }
+        />
       )}
       {!now && unfinished.length > 0 && (
         <section className="flix-row" aria-labelledby="streams-continue">
@@ -5479,8 +5646,8 @@ function StreamsPage({
       )}
       <AdSlot slot="streams-leaderboard" size="leaderboard" />
       {watched.length > 0 && (
-      <section className="flix-activity" aria-labelledby="streams-history">
-        <h2 id="streams-history">History</h2>
+        <section className="flix-activity" aria-labelledby="streams-history">
+          <h2 id="streams-history">History</h2>
           <ul>
             {watched.map((entry) => {
               const { position, duration } = entry.progress!;
@@ -5513,9 +5680,166 @@ function StreamsPage({
               );
             })}
           </ul>
-      </section>
+        </section>
+      )}
+      {downloads.length > 0 && (
+        <StreamsDownloads
+          items={downloads}
+          live={liveDownloads}
+          onAgain={onDownloadAgain}
+          onClear={onClearDownloads}
+        />
       )}
     </div>
+  );
+}
+// files asked for in this browser, below History: the browser itself shows
+// their progress, so this is a record to fetch again, export or clear
+function StreamsDownloads({
+  items,
+  live,
+  onAgain,
+  onClear,
+}: {
+  items: DownloadItem[];
+  live: Record<string, DownloadLive>;
+  onAgain: (item: DownloadItem) => void;
+  onClear: () => void;
+}) {
+  const [all, setAll] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const cancel = useRef<HTMLButtonElement>(null);
+  // asking moves focus to the safe answer
+  useEffect(() => {
+    if (confirming) cancel.current?.focus();
+  }, [confirming]);
+  const shown = all ? items : items.slice(0, 8);
+  return (
+    <section className="flix-activity" aria-labelledby="streams-downloads">
+      <div className="flix-row-head">
+        <h2 id="streams-downloads">
+          Downloads <span className="flix-count">{items.length}</span>
+        </h2>
+        {confirming ? (
+          <div
+            className="flix-tools"
+            role="group"
+            aria-label="Confirm clearing the download list"
+            onKeyDown={(event) => {
+              if (event.key === "Escape") setConfirming(false);
+            }}
+          >
+            <span className="flix-tools-ask">Clear the list?</span>
+            <button
+              ref={cancel}
+              className="flix-tool"
+              onClick={() => setConfirming(false)}
+            >
+              Cancel
+            </button>
+            <button
+              className="flix-tool danger"
+              onClick={() => {
+                setConfirming(false);
+                onClear();
+              }}
+            >
+              Clear
+            </button>
+          </div>
+        ) : (
+          <div className="flix-tools">
+            <button
+              className="flix-tool"
+              onClick={() => exportDownloads(items)}
+            >
+              <Icon name="upload" size={15} />
+              Export
+            </button>
+            <button className="flix-tool" onClick={() => setConfirming(true)}>
+              <Icon name="close" size={15} />
+              Clear
+            </button>
+          </div>
+        )}
+      </div>
+      <ul>
+        {shown.map((item) => {
+          const sending = item.tag ? live[item.tag] : undefined;
+          const share =
+            sending?.total && Math.min(1, sending.done / sending.total);
+          const kind = item.id.endsWith(":archive") ? "ZIP" : "File";
+          const waiting =
+            item.tag &&
+            !item.ended &&
+            !sending &&
+            Date.now() - Date.parse(item.at) < DOWNLOAD_WATCH;
+          return (
+            <li key={item.id}>
+              <span className="flix-date">{requestedAt(item.at)}</span>
+              <button
+                className="flix-activity-title"
+                title={`${item.name}: download again`}
+                onClick={() => onAgain(item)}
+              >
+                <span className="flix-activity-name">{item.name}</span>
+                {sending ? (
+                  <small className="flix-download-state">
+                    Downloading
+                    {share !== undefined && share !== null
+                      ? ` · ${Math.floor(share * 100)}%`
+                      : ` · ${bytes(sending.done)}`}
+                    {sending.rate > 0 && ` · ${bytes(sending.rate)}/s`}
+                  </small>
+                ) : item.ended === "done" ? (
+                  <small className="flix-download-state done">
+                    <Icon name="check" size={13} />
+                    {kind} · Downloaded{" "}
+                    {item.endedAt && requestedAt(item.endedAt)}
+                  </small>
+                ) : item.ended === "stopped" ? (
+                  <small className="flix-download-state stopped">
+                    {kind} · Stopped before it finished
+                  </small>
+                ) : (
+                  <small>
+                    {waiting
+                      ? `${kind} · Waiting to start`
+                      : item.id.endsWith(":archive")
+                        ? "Whole torrent, as a ZIP"
+                        : "File"}
+                  </small>
+                )}
+              </button>
+              {sending ? (
+                <span className="flix-bar" aria-hidden="true">
+                  <i style={{ width: `${(share ?? 0) * 100}%` }} />
+                </span>
+              ) : (
+                <span className="flix-spacer" aria-hidden="true" />
+              )}
+              <button
+                className="flix-remove"
+                aria-label={`Download ${item.name} again`}
+                title="Download again"
+                onClick={() => onAgain(item)}
+              >
+                <Icon name="download" size={16} />
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      {items.length > shown.length && (
+        <button className="flix-more" onClick={() => setAll(true)}>
+          Show all {items.length}
+        </button>
+      )}
+      <p className="flix-fine">
+        “Downloaded” means this server sent the whole file. Your browser has the
+        final word on where it saved it.
+      </p>
+    </section>
   );
 }
 function Poster({
