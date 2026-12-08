@@ -16,7 +16,11 @@ export const IMAGE_FILE = /^[\w-]+\.(jpg|png)$/;
 export const IMAGE_SIZES = ["w185", "w342", "w500", "w780", "w1280"] as const;
 const genre = (id: number) => ({
   path: "/discover/movie",
-  params: { with_genres: id, sort_by: "popularity.desc", "vote_count.gte": 100 },
+  params: {
+    with_genres: id,
+    sort_by: "popularity.desc",
+    "vote_count.gte": 100,
+  },
 });
 export const lists = {
   trending: { path: "/trending/movie/week" },
@@ -28,7 +32,6 @@ export const lists = {
   popular: { path: "/movie/popular" },
   top_rated: { path: "/movie/top_rated" },
   now_playing: { path: "/movie/now_playing" },
-  upcoming: { path: "/movie/upcoming" },
   // TMDB's movie genre ids, from /genre/movie/list
   action: genre(28),
   comedy: genre(35),
@@ -80,12 +83,16 @@ async function tmdb<T>(key: string, path: string, params = {}) {
   return boundedJson<T>(response);
 }
 
-// TMDB's list entries as cards; ones without a title or poster are dropped
-const toItems = (results: Movie[]) =>
-  results.flatMap((movie): DiscoverItem[] => {
+// TMDB's list entries as cards; ones without a title or poster are dropped,
+// and so is anything not out yet (or with no date at all): no film to find
+// torrents for, so it has no place in any list, search or "more like this"
+export const toItems = (results: Movie[]) => {
+  const today = new Date().toISOString().slice(0, 10);
+  return results.flatMap((movie): DiscoverItem[] => {
     const poster = movie.poster_path?.slice(1) ?? "";
     const backdrop = movie.backdrop_path?.slice(1) ?? "";
     if (!movie.title || !IMAGE_FILE.test(poster)) return [];
+    if (!movie.release_date || movie.release_date > today) return [];
     return [
       {
         id: movie.id,
@@ -99,6 +106,7 @@ const toItems = (results: Movie[]) =>
       },
     ];
   });
+};
 
 /** `lang` is an ISO 639-1 original language; only /discover lists honour it. */
 export async function discover(
@@ -418,7 +426,7 @@ export function torznabStreams(xml: string, indexer: string): MovieStream[] {
       // magnet) are skipped; fetching the .torrent would recover them
       const hash = /^[a-f\d]{40}$/i.test(attrs.infohash ?? "")
         ? attrs.infohash.toLowerCase()
-        : btih(attrs.magneturl ?? "") ?? btih(link) ?? btih(enclosure);
+        : (btih(attrs.magneturl ?? "") ?? btih(link) ?? btih(enclosure));
       if (!hash) return [];
       const title = xmlText(
         /<title>([\s\S]*?)<\/title>/.exec(item)?.[1] ?? "",
@@ -440,7 +448,10 @@ export function torznabStreams(xml: string, indexer: string): MovieStream[] {
     },
   );
 }
-const torznabUrl = (source: StreamSourceRow, params: Record<string, string>) => {
+const torznabUrl = (
+  source: StreamSourceRow,
+  params: Record<string, string>,
+) => {
   const url = new URL(source.url);
   for (const [key, value] of Object.entries(params))
     url.searchParams.set(key, value);

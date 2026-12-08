@@ -58,6 +58,8 @@ interface Activity {
   rate: number;
   windowStart: number;
   windowBytes: number;
+  /** the browser's name for a download, so it can ask how it went */
+  tag?: string;
 }
 export interface ActivityItem {
   id: string;
@@ -69,6 +71,12 @@ export interface ActivityItem {
   rate: number;
   startedAt: string;
 }
+/** A tagged download: still sending, or how it ended. */
+export type DownloadState =
+  | { state: "sending"; done: number; total: number | null; rate: number }
+  | { state: "done" | "stopped"; at: string };
+// how long a finished download is remembered for its browser to ask about
+const ENDED_FOR = 24 * 3600 * 1000;
 /** The file a ticket points at, from its engine path; the torrent's name otherwise. */
 function fileLabel(url: string, fallback: string) {
   try {
@@ -90,6 +98,12 @@ export class Media {
   private bytes = 0;
   private controllers = new Map<string, Set<AbortController>>();
   private activity = new Map<string, Activity>();
+  // ponytail: in memory, so a restart forgets how downloads ended; the list
+  // then just says it was asked for. A table if that ever matters
+  private ended = new Map<
+    string,
+    { outcome: "done" | "stopped"; at: number }
+  >();
   constructor(
     private db: DB,
     private engine: Webtor,
@@ -128,6 +142,34 @@ export class Media {
       });
     }
     return items.sort((x, y) => x.startedAt.localeCompare(y.startedAt));
+  }
+  /** The user's tagged downloads: live progress, or how each ended. */
+  downloadsFor(userId: string, tags: string[]) {
+    const now = Date.now();
+    const result: Record<string, DownloadState> = {};
+    for (const tag of tags) {
+      const ended = this.ended.get(`${userId}:${tag}`);
+      if (ended)
+        result[tag] = {
+          state: ended.outcome,
+          at: new Date(ended.at).toISOString(),
+        };
+    }
+    // one still sending outranks how an earlier try of it ended
+    for (const [key, a] of this.activity)
+      if (
+        a.userId === userId &&
+        a.tag &&
+        tags.includes(a.tag) &&
+        this.capacity.has(key)
+      )
+        result[a.tag] = {
+          state: "sending",
+          done: a.offset + a.sent,
+          total: a.total,
+          rate: now - a.lastAt > 3000 ? 0 : Math.round(a.rate),
+        };
+    return result;
   }
   private seal(url: string) {
     const iv = randomBytes(12),
@@ -226,6 +268,15 @@ export class Media {
       );
     const kind = ticket.type === "download" ? "download" : "stream",
       lease = kind === "download" ? randomUUID() : ticketId;
+    // the browser tags a download (?dl=) so it can later ask how it went
+    const tag =
+      kind === "download" &&
+      req.method === "GET" &&
+      typeof req.query.dl === "string" &&
+      /^[A-Za-z0-9-]{8,64}$/.test(req.query.dl)
+        ? req.query.dl
+        : undefined;
+    let sentAll = false;
     if (ticket.type !== "subtitle") this.capacity.acquire(lease, kind);
     if (ticket.type === "transcode")
       this.capacity.acquire(`transcode:${ticketId}`, "transcode");
@@ -247,6 +298,7 @@ export class Media {
           rate: 0,
           windowStart: now,
           windowBytes: 0,
+          tag,
         };
         this.activity.set(lease, act);
       }
@@ -445,6 +497,7 @@ export class Media {
         });
         try {
           await pipeline(Readable.fromWeb(upstream.body as never), meter, res);
+          sentAll = true;
         } finally {
           clearTimeout(idle);
         }
@@ -469,6 +522,20 @@ export class Media {
       if (kind === "download") {
         this.capacity.release(lease);
         this.activity.delete(lease);
+        if (act?.tag) {
+          // done only when every byte of the file went out, not just this
+          // response's: a range that stops short is not the whole file
+          const whole =
+            sentAll &&
+            (act.total === null || act.offset + act.sent >= act.total);
+          const now = Date.now();
+          this.ended.set(`${act.userId}:${act.tag}`, {
+            outcome: whole ? "done" : "stopped",
+            at: now,
+          });
+          for (const [key, value] of this.ended)
+            if (now - value.at > ENDED_FOR) this.ended.delete(key);
+        }
       }
     }
   }

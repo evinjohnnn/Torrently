@@ -5,10 +5,30 @@ import {
   parseRelease,
   streamTags,
   toDetail,
+  toItems,
   torrentStreams,
   torznabStreams,
 } from "../server/posters.js";
 import { configuration } from "../server/config.js";
+
+test("lists keep only films already out", () => {
+  const film = (id: number, release_date?: string) => ({
+    id,
+    title: `Film ${id}`,
+    poster_path: "/poster.jpg",
+    release_date,
+  });
+  const out = toItems([
+    film(1, "2001-04-01"),
+    film(2, new Date().toISOString().slice(0, 10)),
+    film(3, "2999-12-31"),
+    film(4),
+  ]);
+  assert.deepEqual(
+    out.map((item) => item.id),
+    [1, 2],
+  );
+});
 
 test("addon streams keep only torrents with a valid infohash", () => {
   const hash = "A".repeat(40);
@@ -77,7 +97,10 @@ test("stream tags come from the addon's release text", () => {
   );
   // channels from the release name, not from the size on the stats line
   assert.deepEqual(
-    streamTags("Torrentio\n1080p", "Movie 1080p WEB-DL DDP5 1 H 264\n💾 5.1 GB"),
+    streamTags(
+      "Torrentio\n1080p",
+      "Movie 1080p WEB-DL DDP5 1 H 264\n💾 5.1 GB",
+    ),
     [
       "addon:Torrentio",
       "quality:1080p",
@@ -141,14 +164,22 @@ test("movie details pick a safe trailer, logo and US rating", () => {
     title: "Whalefall",
     poster_path: "/poster.jpg",
     credits: {
-      cast: [{ name: "Austin Abrams", character: "Jay", profile_path: "/a.jpg" }],
+      cast: [
+        { name: "Austin Abrams", character: "Jay", profile_path: "/a.jpg" },
+      ],
     },
     videos: {
       results: [
         { key: "bad key <x>", site: "YouTube", type: "Trailer" },
         { key: "teaser00001", site: "YouTube", type: "Teaser" },
         { key: "fanmade0001", site: "YouTube", type: "Trailer" },
-        { key: "official001", site: "YouTube", type: "Trailer", official: true, iso_639_1: "en" },
+        {
+          key: "official001",
+          site: "YouTube",
+          type: "Trailer",
+          official: true,
+          iso_639_1: "en",
+        },
       ],
     },
     images: {
@@ -161,16 +192,24 @@ test("movie details pick a safe trailer, logo and US rating", () => {
     release_dates: {
       results: [
         { iso_3166_1: "GB", release_dates: [{ certification: "15" }] },
-        { iso_3166_1: "US", release_dates: [{ certification: "" }, { certification: "PG-13" }] },
+        {
+          iso_3166_1: "US",
+          release_dates: [{ certification: "" }, { certification: "PG-13" }],
+        },
       ],
     },
   });
   assert.equal(detail.trailer, "official001");
   assert.equal(detail.logo, "english.png");
   assert.equal(detail.certification, "PG-13");
-  assert.deepEqual(detail.cast, [{ name: "Austin Abrams", role: "Jay", photo: "a.jpg" }]);
+  assert.deepEqual(detail.cast, [
+    { name: "Austin Abrams", role: "Jay", photo: "a.jpg" },
+  ]);
   // nothing usable leaves the fields out rather than guessing
-  const bare = toDetail({ id: 8, videos: { results: [{ key: "x", site: "Vimeo", type: "Trailer" }] } });
+  const bare = toDetail({
+    id: 8,
+    videos: { results: [{ key: "x", site: "Vimeo", type: "Trailer" }] },
+  });
   assert.equal(bare.trailer, undefined);
   assert.equal(bare.logo, undefined);
   assert.equal(bare.certification, undefined);
@@ -178,14 +217,26 @@ test("movie details pick a safe trailer, logo and US rating", () => {
 
 test("release names read as a title and a year", () => {
   const cases: [string, string, number | undefined][] = [
-    ["The Odyssey (2026) [1080p] [BluRay] [5.1] [YTS.GG - YTS.BZ]", "The Odyssey", 2026],
-    ["Spider.Man.Brand.New.Day.2026.1080p.WEBRip.x264-GRP", "Spider Man Brand New Day", 2026],
+    [
+      "The Odyssey (2026) [1080p] [BluRay] [5.1] [YTS.GG - YTS.BZ]",
+      "The Odyssey",
+      2026,
+    ],
+    [
+      "Spider.Man.Brand.New.Day.2026.1080p.WEBRip.x264-GRP",
+      "Spider Man Brand New Day",
+      2026,
+    ],
     ["Big.Buck.Bunny.2008.1080p.x264", "Big Buck Bunny", 2008],
     ["Sintel", "Sintel", undefined],
     ["1917.2019.1080p.BluRay.x264", "1917", 2019],
     ["Movie.Title.2008", "Movie Title", 2008],
     ["Whalefall 2026 1080p AMZN WEB-DL DDP5.1 H264-GTM.mkv", "Whalefall", 2026],
-    ["www.5MovieRulz.company - Scene (2026) 1080p Telugu HDRip - HEVC - x265.mkv", "Scene", 2026],
+    [
+      "www.5MovieRulz.company - Scene (2026) 1080p Telugu HDRip - HEVC - x265.mkv",
+      "Scene",
+      2026,
+    ],
     ["Mr.Robot - The Movie 2019 720p", "Mr Robot - The Movie", 2019],
   ];
   for (const [name, title, year] of cases)

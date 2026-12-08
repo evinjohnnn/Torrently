@@ -243,6 +243,30 @@ test("download streams range response and preserves headers with no signed URL l
   assert.match(r.headers.get("content-disposition")!, /fixture.mp4/);
   assert.equal(r.headers.get("location"), null);
 });
+test("a tagged download reports done only once the whole file went out", async () => {
+  const path = `/api/torrents/${resourceId}/files/${fileId}/download`;
+  await (await request(`${path}?dl=whole-file-1`)).arrayBuffer();
+  await (
+    await request(`${path}?dl=first-bytes-1`, "GET", undefined, {
+      Range: "bytes=0-3",
+    })
+  ).arrayBuffer();
+  const r = await request(
+    "/api/downloads?tags=whole-file-1,first-bytes-1,never-asked-1,bad!",
+  );
+  assert.equal(r.status, 200);
+  const states = (await r.json()).data;
+  assert.equal(states["whole-file-1"].state, "done");
+  assert.equal(states["first-bytes-1"].state, "stopped");
+  assert.deepEqual(Object.keys(states).sort(), [
+    "first-bytes-1",
+    "whole-file-1",
+  ]);
+  assert.equal(
+    (await fetch(base + "/api/downloads?tags=whole-file-1")).status,
+    401,
+  );
+});
 test("HLS manifests rewrite segment and URI attributes through authenticated encrypted tickets", async () => {
   const r = await request(
     `/api/torrents/${resourceId}/files/${fileId}/playback?mode=hls`,

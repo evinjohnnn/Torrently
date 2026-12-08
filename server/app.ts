@@ -861,6 +861,18 @@ export function createApp(config: Config, db: DB) {
   app.get("/api/activity", (req, res) => {
     ok(res, media.activeFor((req as unknown as AuthRequest).user.id));
   });
+  // how the downloads this browser tagged are going: sending, done or stopped
+  app.get("/api/downloads", (req, res) => {
+    const tags = z
+      .string()
+      .max(3300)
+      .default("")
+      .parse(req.query.tags)
+      .split(",")
+      .filter((tag) => /^[A-Za-z0-9-]{8,64}$/.test(tag))
+      .slice(0, 50);
+    ok(res, media.downloadsFor((req as unknown as AuthRequest).user.id, tags));
+  });
   // TMDB is proxied so the key stays here and the browser only talks to us.
   // Lists come a TMDB page (20) at a time; ?page=2 and up are "show more"
   const page = (req: express.Request) =>
