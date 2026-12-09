@@ -126,4 +126,12 @@ const migrations: [number, string[]][] = [
       `INSERT INTO schema_migrations(version) VALUES (4) ON CONFLICT DO NOTHING`,
     ],
   ],
+  [
+    5,
+    [
+      // torrents an admin removed after a report: refused for every account
+      `CREATE TABLE IF NOT EXISTS banned_torrents (id text PRIMARY KEY,name text,reason text NOT NULL,report_id text,banned_by text REFERENCES users(id) ON DELETE SET NULL,created_at timestamptz DEFAULT now())`,
+      `INSERT INTO schema_migrations(version) VALUES (5) ON CONFLICT DO NOTHING`,
+    ],
+  ],
 ];

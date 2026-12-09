@@ -36,9 +36,21 @@ import {
 import { Icon, type IconName } from "./icons";
 import { AppBackdrop } from "./AppBackdrop";
 import { LiquidGlass } from "./LiquidGlass";
+import { gel } from "./gel";
 import "./glass";
-import type { StreamSources, UserAddon } from "../shared/contracts";
-import { AddonWizard, findStreams, readAddon, setAddons, useAddons } from "./addons";
+import type {
+  AbuseReport,
+  BannedTorrent,
+  StreamSources,
+  UserAddon,
+} from "../shared/contracts";
+import {
+  AddonWizard,
+  findStreams,
+  readAddon,
+  setAddons,
+  useAddons,
+} from "./addons";
 import { LANGUAGES } from "../shared/languages";
 import { parseRelease } from "../shared/release";
 const Player = lazy(() =>
@@ -604,6 +616,26 @@ function App() {
     dir: 1 | -1;
   } | null>(null);
   const [navTipWidth, setNavTipWidth] = useState(0);
+  // the phone dock's glass lens sits under the open tab and slides to the
+  // next one; measured, since the tabs reorder visually on phones
+  const dockRef = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const dock = dockRef.current;
+    if (!dock) return;
+    const place = () => {
+      const tab = dock.querySelector<HTMLElement>(".nav-item.active");
+      // Home's own clear glass marks it; the lens would fog it, so it steps aside
+      dock.dataset.lens = tab && !tab.matches(".nav-open") ? "on" : "off";
+      if (!tab) return;
+      dock.style.setProperty("--lens-x", `${tab.offsetLeft}px`);
+      dock.style.setProperty("--lens-w", `${tab.offsetWidth}px`);
+    };
+    place();
+    const sizes = new ResizeObserver(place);
+    sizes.observe(dock);
+    return () => sizes.disconnect();
+    // the dock mounts only once someone is signed in
+  }, [page, session?.user.id]);
   const navTipTextRef = useRef<HTMLSpanElement>(null);
   const navTipHideTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined,
@@ -678,8 +710,14 @@ function App() {
       className={`app-shell ${page === "open" || page === "library" || page === "favorites" || page === "settings" || page === "movie" || page === "streams" ? "" : "fit"}`}
     >
       <aside className="sidebar">
-        <nav aria-label="Main navigation">
-          <LiquidGlass className="dock-glass" bezel={14} refraction={14} />
+        <nav aria-label="Main navigation" ref={dockRef}>
+          <LiquidGlass
+            className="dock-glass"
+            bezel={12}
+            refraction={8}
+            blur={0.6}
+          />
+          <span className="dock-lens" aria-hidden="true" />
           {[...sections, settingsSection].map((item) => (
             <button
               key={item.id}
@@ -690,7 +728,18 @@ function App() {
               onFocus={(e) => showNavTip(item.label, e.currentTarget)}
               onMouseLeave={hideNavTip}
               onBlur={hideNavTip}
+              // on phones Home is a drop of clear glass that handles like gel
+              {...(item.id === "open" ? gel : {})}
             >
+              {item.id === "open" && (
+                <LiquidGlass
+                  className="home-glass"
+                  bezel={16}
+                  refraction={18}
+                  blur={0.6}
+                  aberration={0.09}
+                />
+              )}
               <Icon name={item.icon} size={20} />
               <span className="nav-label">{item.label}</span>
             </button>
@@ -1069,6 +1118,7 @@ function App() {
                 <StreamPrefsSettings userId={session.user.id} />
                 <AddonSettings userId={session.user.id} />
                 {session.user.admin && <StreamSourcesSettings />}
+                {session.user.admin && <BanSettings />}
                 <StorageSettings
                   storage={storage}
                   admin={session.user.admin}
@@ -1581,6 +1631,182 @@ function AddonSettings({ userId }: { userId: string }) {
           installed={list.map((addon) => addon.url)}
           onClose={() => setPicker(false)}
         />
+      )}
+    </SettingsSection>
+  );
+}
+// reports from users, and the ban list that acts on them: a banned torrent
+// leaves the server for every account and is refused from then on
+function BanSettings() {
+  const [reports, setReports] = useState<AbuseReport[]>();
+  const [bans, setBans] = useState<BannedTorrent[]>();
+  const [draft, setDraft] = useState({ target: "", reason: "" });
+  const [busy, setBusy] = useState<string | null>(null);
+  const [note, setNote] = useState<{ error?: boolean; text: string }>();
+  const load = () =>
+    Promise.all([
+      api<AbuseReport[]>("/api/admin/reports").then(setReports),
+      api<BannedTorrent[]>("/api/admin/bans").then(setBans),
+    ]).catch((e) => setNote({ error: true, text: message(e) }));
+  useEffect(() => {
+    void load();
+  }, []);
+  const ban = async (key: string, body: object) => {
+    setBusy(key);
+    setNote(undefined);
+    try {
+      const result = await api<{ cacheRemoved: boolean }>("/api/admin/bans", {
+        method: "POST",
+        body: JSON.stringify(body),
+      });
+      setNote({
+        text: result.cacheRemoved
+          ? "Banned. It's gone from every account and from the engine's cache."
+          : "Banned and gone from every account. The engine couldn't delete its cache, which expires on its own.",
+      });
+      await load();
+      return true;
+    } catch (e) {
+      setNote({ error: true, text: message(e) });
+      return false;
+    } finally {
+      setBusy(null);
+    }
+  };
+  const date = (value: string) =>
+    new Date(value).toLocaleDateString(undefined, {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    });
+  return (
+    <SettingsSection
+      title="Reports and bans"
+      hint="A banned torrent is removed for every account, its cached data is deleted, and it can't be added again."
+    >
+      <form
+        className="source-add"
+        onSubmit={async (event) => {
+          event.preventDefault();
+          if (await ban("add", draft)) setDraft({ target: "", reason: "" });
+        }}
+      >
+        <input
+          required
+          value={draft.target}
+          onChange={(event) =>
+            setDraft({ ...draft, target: event.target.value })
+          }
+          placeholder="Infohash or magnet link"
+          aria-label="Torrent to ban: infohash or magnet link"
+          autoComplete="off"
+        />
+        <input
+          required
+          minLength={3}
+          maxLength={500}
+          className="source-key"
+          value={draft.reason}
+          onChange={(event) =>
+            setDraft({ ...draft, reason: event.target.value })
+          }
+          placeholder="Reason"
+          aria-label="Reason for the ban"
+        />
+        <button className="label-add" disabled={busy === "add"}>
+          {busy === "add" ? "Banning…" : "Ban"}
+        </button>
+      </form>
+      {note && (
+        <p
+          className={note.error ? "source-error" : "label-muted"}
+          role={note.error ? "alert" : "status"}
+        >
+          {note.text}
+        </p>
+      )}
+      <h3 className="ban-heading">Reports</h3>
+      {!reports ? (
+        <p className="source-empty">Loading…</p>
+      ) : !reports.length ? (
+        <p className="source-empty">No reports yet</p>
+      ) : (
+        <div className="label-rows">
+          {reports.map((report) => (
+            <div key={report.id}>
+              <span className="label-grow">
+                {report.name ??
+                  (report.resourceId
+                    ? report.resourceId.slice(0, 12) + "…"
+                    : "No torrent attached")}
+                <small title={report.reason}>
+                  {date(report.createdAt)} · {report.reason}
+                </small>
+              </span>
+              {report.banned ? (
+                <span className="label-muted">Banned</span>
+              ) : (
+                report.resourceId && (
+                  <button
+                    className="label-button"
+                    disabled={busy === report.id}
+                    onClick={() =>
+                      void ban(report.id, {
+                        target: report.resourceId,
+                        reason: report.reason.slice(0, 500),
+                        reportId: report.id,
+                      })
+                    }
+                  >
+                    {busy === report.id ? "Banning…" : "Ban"}
+                  </button>
+                )
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+      <h3 className="ban-heading">Banned</h3>
+      {!bans ? (
+        <p className="source-empty">Loading…</p>
+      ) : !bans.length ? (
+        <p className="source-empty">Nothing banned</p>
+      ) : (
+        <div className="label-rows">
+          {bans.map((item) => (
+            <div key={item.id}>
+              <span className="label-grow">
+                {item.name ?? item.id}
+                <small title={item.reason}>
+                  {date(item.createdAt)}
+                  {item.bannedBy && ` · ${item.bannedBy}`} · {item.reason}
+                </small>
+              </span>
+              <button
+                className="label-button"
+                disabled={busy === item.id}
+                onClick={async () => {
+                  setBusy(item.id);
+                  setNote(undefined);
+                  try {
+                    setBans(
+                      await api<BannedTorrent[]>(`/api/admin/bans/${item.id}`, {
+                        method: "DELETE",
+                      }),
+                    );
+                    await load();
+                  } catch (e) {
+                    setNote({ error: true, text: message(e) });
+                  } finally {
+                    setBusy(null);
+                  }
+                }}
+              >
+                Unban
+              </button>
+            </div>
+          ))}
+        </div>
       )}
     </SettingsSection>
   );
@@ -3928,6 +4154,133 @@ const prefersStream = (prefs: StreamPrefs, stream: MovieStream) =>
     !stream.tags.some((t) => group(t) === "lang") ||
     stream.tags.includes(`lang:${prefs.language}`));
 // the stream list with its filter bar: dropdowns, size, HEVC/HDR, sort
+type Review = MovieDetail["reviews"][number];
+const reviewTone = (rating: number) =>
+  rating >= 7 ? "high" : rating >= 4 ? "mid" : "low";
+const reviewScore = (rating: number) =>
+  Number.isInteger(rating) ? String(rating) : rating.toFixed(1);
+// a review long enough that four lines won't hold it gets "Read more"
+// ponytail: guessed from its length, measure the clamp if it misfires
+function ReviewCard({ review, tone }: { review: Review; tone?: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <li className={`review-card ${tone ?? ""}`}>
+      <header>
+        <strong>{review.author}</strong>
+        {review.rating !== undefined && (
+          <span
+            className={`review-score ${reviewTone(review.rating)}`}
+            aria-label={`${reviewScore(review.rating)} out of 10`}
+          >
+            {reviewScore(review.rating)}
+          </span>
+        )}
+      </header>
+      <p className={open ? "open" : ""}>{review.content}</p>
+      {review.content.length > 240 && (
+        <button className="review-more" onClick={() => setOpen(!open)}>
+          {open ? "Show less" : "Read more"}
+        </button>
+      )}
+    </li>
+  );
+}
+// the reviews page: who loved it beside who didn't, a bar of the split over
+// both, and the reviews with no score set apart under them
+function ReviewsPanel({ reviews }: { reviews: Review[] }) {
+  const ids = useId();
+  const byScore = (a: Review, b: Review) => b.rating! - a.rating!;
+  const scored = reviews.filter((r) => r.rating !== undefined);
+  const loved = scored.filter((r) => r.rating! >= 7).sort(byScore);
+  const critical = scored.filter((r) => r.rating! < 7).sort(byScore);
+  const mixed = critical.filter((r) => r.rating! >= 4).length;
+  const unscored = reviews.filter((r) => r.rating === undefined);
+  const verdict = !scored.length
+    ? null
+    : !critical.length
+      ? ["Loved,", "across the board."]
+      : !loved.length
+        ? ["It didn't land.", "Not with these viewers."]
+        : loved.length > critical.length
+          ? ["Mostly won over.", "Not everyone."]
+          : loved.length < critical.length
+            ? ["Mostly unconvinced.", "A few fans."]
+            : ["Split right down", "the middle."];
+  const groups = [
+    { key: "loved", title: "Loved it", tone: "high", list: loved },
+    { key: "critical", title: "Didn't land", tone: "low", list: critical },
+  ].filter((group) => group.list.length);
+  return (
+    <div className="review-split">
+      {verdict && (
+        <section className="review-verdict" aria-label="How reviewers split">
+          <h3>
+            {verdict[0]} <span>{verdict[1]}</span>
+          </h3>
+          <div className="review-bar" aria-hidden="true">
+            {[
+              ["high", loved.length],
+              ["mid", mixed],
+              ["low", critical.length - mixed],
+            ].map(
+              ([tone, count]) =>
+                !!count && (
+                  <span
+                    key={tone}
+                    className={tone as string}
+                    style={{ flex: count }}
+                  />
+                ),
+            )}
+          </div>
+          <p className="review-legend">
+            <span>
+              <strong className="high">{loved.length}</strong> scored it 7 or
+              more
+            </span>
+            <span>
+              <strong className="low">{critical.length}</strong> scored it under
+              7
+            </span>
+          </p>
+        </section>
+      )}
+      {groups.length > 0 && (
+        <div className="review-columns">
+          {groups.map((group) => (
+            <section
+              key={group.key}
+              className="review-group"
+              aria-labelledby={`${ids}-${group.key}`}
+            >
+              <h4 id={`${ids}-${group.key}`} className={group.tone}>
+                {group.title}
+              </h4>
+              <ul>
+                {group.list.map((review, i) => (
+                  <ReviewCard key={i} review={review} tone={group.tone} />
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+      )}
+      {unscored.length > 0 && (
+        <section
+          className="review-unscored"
+          aria-labelledby={`${ids}-unscored`}
+        >
+          <h4 id={`${ids}-unscored`}>No score given</h4>
+          <ul>
+            {unscored.map((review, i) => (
+              <ReviewCard key={i} review={review} />
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
+  );
+}
 function StreamsPanel({
   streams,
   fallback,
@@ -4378,12 +4731,13 @@ function MovieDialog({
   }, [movie.id, onMore]);
   const titleId = useId();
   // the streams page pushes over the details, like a navigation stack
-  const [view, setView] = useState<"details" | "streams">(start ?? "details");
+  const [view, setView] = useState<"details" | "streams" | "reviews">(
+    start ?? "details",
+  );
   const [moved, setMoved] = useState(false);
   const [detail, setDetail] = useState<MovieDetail | "failed">();
   // "off" means the user has no addons and the server no indexers
   const [found, setFound] = useState<MovieStream[] | "off" | "failed">();
-  const [tab, setTab] = useState<"streams" | "reviews">("streams");
   const [expanded, setExpanded] = useState(false);
   // the art settles in when it arrives, not on a timer that may finish first
   const [artReady, setArtReady] = useState(false);
@@ -4446,6 +4800,17 @@ function MovieDialog({
       <Icon name="close" size={16} />
     </button>
   );
+  // the streams and reviews pages step back to the details instead
+  const backButton = (
+    <button
+      className="movie-close movie-back"
+      aria-label="Back to details"
+      title="Back to details"
+      onClick={() => go("details")}
+    >
+      <Icon name="back" size={18} />
+    </button>
+  );
   return (
     <dialog
       ref={dialog}
@@ -4458,7 +4823,7 @@ function MovieDialog({
       onClose={onClose}
       // Escape on the streams page steps back instead of closing
       onCancel={(event) => {
-        if (view !== "streams") return;
+        if (view === "details") return;
         event.preventDefault();
         go("details");
       }}
@@ -4519,6 +4884,10 @@ function MovieDialog({
             onClick={() => update({ ...mark, watchlist: !mark.watchlist })}
           >
             <Icon name="bookmark" size={18} />
+          </button>
+          <button className="movie-pill" onClick={() => go("reviews")}>
+            Reviews
+            {!!info?.reviews.length && <small>{info.reviews.length}</small>}
           </button>
           <p className="movie-facts">
             {movie.rating > 0 ? (
@@ -4643,82 +5012,71 @@ function MovieDialog({
         hidden={view !== "streams"}
         data-moved={moved || undefined}
       >
-        <header className="movie-bar">
-          {/* the title is the way back to the details */}
-          <button
-            className="movie-bar-title"
-            title="Back to details"
-            onClick={() => go("details")}
-          >
-            <img src={`/api/image/w342/${movie.poster}`} alt="" />
-            <span>
-              <strong id={view === "streams" ? titleId : undefined}>
-                {movie.title}
-              </strong>
-              <small>
-                {[movie.year, ...facts].filter(Boolean).join(" · ")}
-              </small>
-            </span>
-          </button>
-          {closeButton}
-        </header>
-        <div className="movie-tabs">
-          <div role="tablist">
-            <button
-              role="tab"
-              aria-selected={tab === "streams"}
-              onClick={() => setTab("streams")}
-            >
-              Streams ({streamList.length})
-            </button>
-            <button
-              role="tab"
-              aria-selected={tab === "reviews"}
-              onClick={() => setTab("reviews")}
-            >
-              Reviews ({reviews.length})
-            </button>
-          </div>
-        </div>
-        <div className="movie-panel" role="tabpanel">
-          {tab === "streams" ? (
-            found === undefined ? (
-              <p className="movie-empty">Looking for streams…</p>
-            ) : found === "off" ? (
-              <div className="movie-empty">
-                No streams available for this title.
-                <small>Install streaming addons to get torrent streams.</small>
-                <button className="addon-setup" onClick={() => setPicker(true)}>
-                  Set up addons
-                </button>
-              </div>
-            ) : found === "failed" ? (
-              <p className="movie-empty">Streams could not be loaded.</p>
-            ) : !streamList.length ? (
-              <p className="movie-empty">
-                No streams found for this title.
-                <small>Paste a magnet link above if you have one.</small>
+        {/* no title bar or heading: a back arrow, and Escape, return to the
+            details */}
+        {backButton}
+        <h2 className="sr-only" id={view === "streams" ? titleId : undefined}>
+          Streams for {movie.title}
+        </h2>
+        <div className="movie-panel movie-page-panel">
+          {found === undefined ? (
+            <p className="movie-empty">Looking for streams…</p>
+          ) : found === "off" ? (
+            // the Streams page's welcome, centred on this one film
+            <div className="movie-nostreams">
+              <img src={`/api/image/w342/${movie.poster}`} alt="" />
+              <h3>
+                No streams <span>for this one yet.</span>
+              </h3>
+              <p>
+                Install streaming addons to get torrent streams for{" "}
+                {movie.title}.
               </p>
-            ) : (
-              <StreamsPanel
-                streams={streamList}
-                fallback={movie.title}
-                prefs={prefs}
-                onPick={(stream, release) => {
-                  close();
-                  // what the sheet already loaded rides along, so the page
-                  // opens without a second wait on TMDB and the addons
-                  onWatch({
-                    movie,
-                    stream,
-                    release,
-                    detail: info,
-                    streams: streamList,
-                  });
-                }}
-              />
-            )
-          ) : !info ? (
+              <button onClick={() => setPicker(true)}>
+                <Icon name="plus" size={18} />
+                Set up addons
+              </button>
+            </div>
+          ) : found === "failed" ? (
+            <p className="movie-empty">Streams could not be loaded.</p>
+          ) : !streamList.length ? (
+            <p className="movie-empty">
+              No streams found for this title.
+              <small>Paste a magnet link above if you have one.</small>
+            </p>
+          ) : (
+            <StreamsPanel
+              streams={streamList}
+              fallback={movie.title}
+              prefs={prefs}
+              onPick={(stream, release) => {
+                close();
+                // what the sheet already loaded rides along, so the page
+                // opens without a second wait on TMDB and the addons
+                onWatch({
+                  movie,
+                  stream,
+                  release,
+                  detail: info,
+                  streams: streamList,
+                });
+              }}
+            />
+          )}
+        </div>
+      </div>
+      {/* the reviews are a page of their own, pushed like the streams */}
+      <div
+        className="movie-sheet movie-view"
+        hidden={view !== "reviews"}
+        data-moved={moved || undefined}
+      >
+        {backButton}
+        <h2 className="sr-only" id={view === "reviews" ? titleId : undefined}>
+          Reviews of {movie.title}
+        </h2>
+        <div className="movie-panel movie-page-panel">
+          {!info ? (
             <p className="movie-empty">
               {detail === "failed"
                 ? "Reviews could not be loaded."
@@ -4727,22 +5085,7 @@ function MovieDialog({
           ) : !reviews.length ? (
             <p className="movie-empty">No reviews yet.</p>
           ) : (
-            <ul className="movie-reviews">
-              {reviews.map((review, i) => (
-                <li key={i}>
-                  <strong>
-                    {review.author}
-                    {review.rating !== undefined && (
-                      <span className="movie-score">
-                        <Icon name="star" size={11} />
-                        {review.rating}/10
-                      </span>
-                    )}
-                  </strong>
-                  <p>{review.content}</p>
-                </li>
-              ))}
-            </ul>
+            <ReviewsPanel reviews={reviews} />
           )}
         </div>
       </div>

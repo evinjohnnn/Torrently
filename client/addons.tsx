@@ -222,6 +222,8 @@ export function AddonWizard({
   const [saving, setSaving] = useState(false);
   useEffect(() => {
     dialog.current?.showModal();
+    // the sheet itself takes focus, so the × doesn't open with a ring on it
+    dialog.current?.focus();
   }, []);
   const keys = Object.keys(SOURCES) as SourceKey[];
   const all = keys.every((key) => sources[key]);
@@ -285,11 +287,14 @@ export function AddonWizard({
       setSaving(false);
     }
   };
+  const chosen = keys.filter((key) => sources[key]).length;
   return (
     <dialog
       ref={dialog}
       className="addon-wizard"
       aria-labelledby="addon-wizard-title"
+      aria-describedby="addon-wizard-sub"
+      tabIndex={-1}
       // React passes a dialog's close and cancel up its tree: kept here, so
       // closing the picker doesn't close the movie sheet it opened from
       onClose={(event) => {
@@ -300,88 +305,111 @@ export function AddonWizard({
       // a stray click on the backdrop never loses a selection
       onClick={(event) => event.stopPropagation()}
     >
-      <header>
-        {step === 1 ? (
-          <div>
-            <h2 id="addon-wizard-title">Set up your addons</h2>
-            <p>Choose addon sources to browse</p>
-          </div>
-        ) : (
+      <header className="addon-head">
+        <div className="addon-steps">
+          {step === 2 && (
+            <button
+              type="button"
+              className="addon-icon"
+              aria-label="Back to sources"
+              onClick={() => setStep(1)}
+            >
+              <Icon name="back" size={16} />
+            </button>
+          )}
+          <span>Step {step} of 2</span>
+          <span className="addon-progress" aria-hidden="true">
+            <i className="on" />
+            <i className={step === 2 ? "on" : ""} />
+          </span>
           <button
             type="button"
-            className="addon-back"
-            onClick={() => setStep(1)}
+            className="addon-icon addon-close"
+            aria-label="Close"
+            onClick={() => dialog.current?.close()}
           >
-            <Icon name="back" size={16} />
-            <span id="addon-wizard-title">Sources</span>
+            <Icon name="close" size={16} />
           </button>
-        )}
-        <button
-          type="button"
-          className="addon-x"
-          aria-label="Close"
-          onClick={() => dialog.current?.close()}
-        >
-          <Icon name="close" size={16} />
-        </button>
+        </div>
+        <h2 id="addon-wizard-title">
+          {step === 1 ? "Pick where to find addons" : "Choose your addons"}
+        </h2>
+        <p id="addon-wizard-sub">
+          {step === 1
+            ? "Torrently lists addons from the catalogues you choose. You can add or remove addons later in Settings."
+            : "Your browser asks the addons you install for a film's streams."}
+        </p>
       </header>
       {step === 1 ? (
         <>
-          <label className="addon-check">
-            <input
-              type="checkbox"
-              checked={all}
-              onChange={() => setSources({ official: !all, community: !all })}
-            />
-            Select all
-          </label>
+          <div className="addon-label-row">
+            <span>Catalogues</span>
+            <button
+              type="button"
+              className="addon-text"
+              onClick={() => setSources({ official: !all, community: !all })}
+            >
+              {all ? "Clear" : "Select both"}
+            </button>
+          </div>
           <div className="addon-sources">
             {keys.map((key) => (
               <label
                 key={key}
-                className={`addon-card ${sources[key] ? "on" : ""}`}
+                className={`addon-tile ${sources[key] ? "on" : ""}`}
               >
                 <input
+                  className="sr-only"
                   type="checkbox"
                   checked={sources[key]}
                   onChange={() =>
                     setSources((now) => ({ ...now, [key]: !now[key] }))
                   }
                 />
-                <span>
+                <span className="addon-tile-text">
                   <strong>{SOURCES[key].label}</strong>
                   <small>{SOURCES[key].description}</small>
+                </span>
+                <span className="addon-tick" aria-hidden="true">
+                  <Icon name="check" size={13} />
                 </span>
               </label>
             ))}
           </div>
           <div className="addon-foot">
+            <span>
+              {chosen
+                ? `${chosen} catalogue${chosen === 1 ? "" : "s"} selected`
+                : "Pick at least one"}
+            </span>
             <button
               type="button"
               className="addon-primary"
-              disabled={!keys.some((key) => sources[key])}
+              disabled={!chosen}
               onClick={() => void next()}
             >
-              Next
+              Browse addons
+              <Icon name="arrow" size={16} />
             </button>
           </div>
         </>
       ) : (
         <>
-          <label className="addon-search">
-            <Icon name="search" size={16} />
-            <input
-              type="search"
-              placeholder="Search addons"
-              aria-label="Search addons"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-            />
-          </label>
           <div className="addon-tools">
+            <label className="addon-search">
+              <Icon name="search" size={16} />
+              <input
+                type="search"
+                placeholder="Search addons"
+                aria-label="Search addons"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+              />
+            </label>
             {!!adultCount && (
-              <label className="addon-check">
+              <label className={`addon-chip ${adult ? "on" : ""}`}>
                 <input
+                  className="sr-only"
                   type="checkbox"
                   checked={adult}
                   onChange={() => {
@@ -400,12 +428,9 @@ export function AddonWizard({
                       );
                   }}
                 />
-                Show adult addons ({adultCount}, 18+)
+                18+ ({adultCount})
               </label>
             )}
-            <small>
-              {picked.size} selected · {shown.length} shown
-            </small>
           </div>
           {error && (
             <p className="addon-error" role="alert">
@@ -419,7 +444,7 @@ export function AddonWizard({
           ) : (
             <ul className="addon-list">
               {!shown.length && (
-                <li className="addon-note">No addons found.</li>
+                <li className="addon-note">No addons match that search.</li>
               )}
               {shown.map((addon) => {
                 const have = installed.includes(addon.url);
@@ -443,6 +468,9 @@ export function AddonWizard({
             </ul>
           )}
           <div className="addon-foot">
+            <span>
+              {picked.size} selected · {shown.length} shown
+            </span>
             <button
               type="button"
               className="addon-primary"
@@ -457,10 +485,12 @@ export function AddonWizard({
         </>
       )}
       <p className="addon-disclaimer">
-        All addon sources and addons listed here are third-party services not
-        affiliated with Torrently. Torrently doesn't run, review or endorse
-        them; you choose what to install and are responsible for what you watch
-        through them. Ratings and descriptions come from those third parties.
+        <Icon name="info" size={14} />
+        <span>
+          Addons and their catalogues are third-party services, not part of
+          Torrently. Torrently doesn't run, review or endorse them; you choose
+          what to install and are responsible for what you watch through them.
+        </span>
       </p>
     </dialog>
   );
@@ -484,8 +514,11 @@ function AddonRow({
       ? manifest.logo
       : "";
   return (
-    <label className={`addon-card addon-row ${checked ? "on" : ""}`}>
+    <label
+      className={`addon-tile addon-row ${checked ? "on" : ""} ${have ? "have" : ""}`}
+    >
       <input
+        className="sr-only"
         type="checkbox"
         checked={checked}
         disabled={have}
@@ -493,7 +526,7 @@ function AddonRow({
       />
       {logo && !broken ? (
         <img
-          className="addon-logo"
+          className="addon-mark"
           src={logo}
           alt=""
           loading="lazy"
@@ -501,11 +534,11 @@ function AddonRow({
           onError={() => setBroken(true)}
         />
       ) : (
-        <span className="addon-logo" aria-hidden="true">
+        <span className="addon-mark" aria-hidden="true">
           {(manifest.name || "?")[0]}
         </span>
       )}
-      <span>
+      <span className="addon-tile-text">
         <strong>
           {manifest.name || "Unnamed addon"}
           <em className={addon.source}>
@@ -514,6 +547,9 @@ function AddonRow({
           {have && <em>Installed</em>}
         </strong>
         {manifest.description && <small>{manifest.description}</small>}
+      </span>
+      <span className="addon-tick" aria-hidden="true">
+        <Icon name="check" size={13} />
       </span>
     </label>
   );

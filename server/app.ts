@@ -46,6 +46,7 @@ import type {
   StreamSource,
   StreamSources,
   UserAddon,
+  BannedTorrent,
 } from "../shared/contracts.js";
 const hash = z.string().regex(/^[a-f\d]{40}$/i);
 const progress = z
@@ -59,6 +60,36 @@ export function createApp(config: Config, db: DB) {
   const app = express(),
     engine = new Webtor(config),
     media = new Media(db, engine, config);
+  const magnetHash = (link: string) =>
+    new URL(link).searchParams.get("xt")!.slice(9);
+  const bannedAmong = async (ids: string[]) =>
+    new Set(
+      ids.length
+        ? (
+            await db.query<{ id: string }>(
+              "SELECT id FROM banned_torrents WHERE id = ANY($1)",
+              [ids],
+            )
+          ).rows.map((row) => row.id)
+        : [],
+    );
+  const refuseBanned = async (id: string) => {
+    if ((await bannedAmong([id])).size)
+      throw new AppError(
+        451,
+        "BANNED",
+        "This torrent was removed from this server after a report and can't be added.",
+      );
+  };
+  const purge = async (id: string) => {
+    const tickets = await db.query<{ id: string; user_id: string }>(
+      "SELECT id,user_id FROM media_tickets WHERE resource_id=$1",
+      [id],
+    );
+    for (const ticket of tickets.rows)
+      await media.release(ticket.id, ticket.user_id);
+    await db.query("DELETE FROM resources WHERE id=$1", [id]);
+  };
   // writes come from the app's own origin; in development also from the Vite
   // client on its loopback port, which proxies /api here
   const origins = [
@@ -331,16 +362,19 @@ export function createApp(config: Config, db: DB) {
       let body = Buffer.isBuffer(req.body)
         ? req.body
         : magnet(z.object({ magnet: z.string() }).parse(req.body).magnet);
+      let infoHash: string;
       if (Buffer.isBuffer(body)) {
         const checked = torrentUpload(body);
         body = checked.data;
+        infoHash = checked.hash;
         if (checked.size > config.MAX_RESOURCE_BYTES)
           throw new AppError(
             422,
             "RESOURCE_LIMIT",
             "Torrent is too large for this server.",
           );
-      }
+      } else infoHash = magnetHash(body);
+      await refuseBanned(infoHash);
       if (!config.WEBTOR_API_KEY)
         throw new AppError(
           503,
@@ -922,7 +956,12 @@ export function createApp(config: Config, db: DB) {
     const saved = await db.query<StreamSourceRow>(
       "SELECT url,name,api_key AS \"apiKey\" FROM stream_sources WHERE enabled AND kind='torznab' ORDER BY position,created_at",
     );
-    ok(res, await indexerStreams(saved.rows, imdbId));
+    const found = await indexerStreams(saved.rows, imdbId);
+    const banned = await bannedAmong(found.map((stream) => stream.infoHash));
+    ok(
+      res,
+      found.filter((stream) => !banned.has(stream.infoHash)),
+    );
   });
   // each user's Stremio addons. The server only stores the addresses: it
   // never fetches one, so a user can't point it at anything
@@ -1172,24 +1211,69 @@ export function createApp(config: Config, db: DB) {
       res,
       (
         await db.query(
-          'SELECT id,resource_id AS "resourceId",reason,created_at AS "createdAt" FROM abuse_reports ORDER BY created_at DESC LIMIT 100',
+          'SELECT a.id,a.resource_id AS "resourceId",COALESCE(r.name,b.name) AS name,a.reason,a.created_at AS "createdAt",(b.id IS NOT NULL) AS banned FROM abuse_reports a LEFT JOIN resources r ON r.id=a.resource_id LEFT JOIN banned_torrents b ON b.id=a.resource_id ORDER BY a.created_at DESC LIMIT 100',
         )
       ).rows,
     ),
   );
   app.delete("/api/admin/resources/:id", admin, async (req, res) => {
-    const id = hash.parse(req.params.id).toLowerCase();
-    const tickets = await db.query<{ id: string; user_id: string }>(
-      "SELECT id,user_id FROM media_tickets WHERE resource_id=$1",
-      [id],
-    );
-    for (const ticket of tickets.rows)
-      await media.release(ticket.id, ticket.user_id);
-    await db.query("DELETE FROM resources WHERE id=$1", [id]);
+    await purge(hash.parse(req.params.id).toLowerCase());
     ok(res, {
       success: true,
       message: "Metadata and access removed. Engine cache expires separately.",
     });
+  });
+  // the ban list, as Webtor keeps one: a reported torrent comes off the
+  // server for every account and is refused from then on
+  const banList = async () =>
+    (
+      await db.query<BannedTorrent>(
+        'SELECT b.id,b.name,b.reason,b.created_at AS "createdAt",u.email AS "bannedBy" FROM banned_torrents b LEFT JOIN users u ON u.id=b.banned_by ORDER BY b.created_at DESC LIMIT 200',
+      )
+    ).rows;
+  app.get("/api/admin/bans", admin, async (_req, res) =>
+    ok(res, await banList()),
+  );
+  app.post("/api/admin/bans", admin, async (req, res) => {
+    const body = z
+      .object({
+        // an infohash, or a magnet link to take it from
+        target: z.string().trim().min(1).max(16384),
+        reason: z.string().trim().min(3).max(500),
+        reportId: z.string().max(64).optional(),
+      })
+      .parse(req.body);
+    const id = hash.safeParse(body.target).success
+      ? body.target.toLowerCase()
+      : magnetHash(magnet(body.target));
+    const known = await db.query<{ name: string }>(
+      "SELECT name FROM resources WHERE id=$1",
+      [id],
+    );
+    await db.query(
+      "INSERT INTO banned_torrents(id,name,reason,report_id,banned_by) VALUES($1,$2,$3,$4,$5) ON CONFLICT(id) DO NOTHING",
+      [
+        id,
+        known.rows[0]?.name ?? null,
+        body.reason,
+        body.reportId ?? null,
+        (req as unknown as AuthRequest).user.id,
+      ],
+    );
+    await purge(id);
+    // an outside Webtor engine can't be told to drop it: its cache then
+    // expires on its own, and the app refuses the torrent either way
+    const cacheRemoved = await engine.remove(id).then(
+      () => true,
+      () => false,
+    );
+    ok(res, { bans: await banList(), cacheRemoved });
+  });
+  app.delete("/api/admin/bans/:id", admin, async (req, res) => {
+    await db.query("DELETE FROM banned_torrents WHERE id=$1", [
+      hash.parse(req.params.id).toLowerCase(),
+    ]);
+    ok(res, await banList());
   });
   app.use("/api", (_req, _res) => {
     throw new AppError(404, "NOT_FOUND", "API endpoint not found.");

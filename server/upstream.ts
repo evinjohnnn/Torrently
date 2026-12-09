@@ -106,6 +106,7 @@ export class Webtor {
               : "The torrent engine could not complete this request.",
         );
       }
+      if (res.status === 204) return Buffer.alloc(0);
       const reader = res.body?.getReader();
       if (!reader) throw new Error("Empty engine response");
       const chunks: Uint8Array[] = [];
@@ -133,6 +134,10 @@ export class Webtor {
           : "Cannot reach the torrent engine.",
       );
     }
+  }
+  /** a banned torrent: the engine drops it and its cached pieces */
+  async remove(id: string) {
+    await this.raw(`/resource/${validHash(id)}`, { method: "DELETE" });
   }
   async submit(body: string | Buffer, signal?: AbortSignal) {
     const result = await this.request<Resource>(

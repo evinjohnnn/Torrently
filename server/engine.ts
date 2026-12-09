@@ -191,6 +191,19 @@ export function startEngine(options: {
         .send(Buffer.from(torrent.torrentFile));
     else res.json(root(torrent));
   });
+  // a ban from the app: stop its conversions and drop the torrent with every
+  // piece of it on disk, so nothing of it is served or seeded from here again
+  app.delete("/api/v1/resource/:hash", async (req, res) => {
+    const { hash } = req.params;
+    for (const [id, session] of sessions) if (session.hash === hash) stop(id);
+    loading.delete(hash);
+    used.delete(hash);
+    streaming.delete(hash);
+    client.torrents.find((t) => t.infoHash === hash)?.destroy();
+    await rm(saved(hash), { force: true });
+    await rm(join(cacheDir, hash), { recursive: true, force: true });
+    res.sendStatus(204);
+  });
   app.get("/api/v1/resource/:hash/list", async (req, res) => {
     const torrent = await open(req.params.hash);
     const offset = Math.max(0, Number(req.query.offset) || 0),

@@ -4,7 +4,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { copyFile, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -162,3 +162,12 @@ for (const [label, source, expected] of [
       assert.equal((await fetch(stop, { method: "DELETE" })).status, 204);
     },
   );
+
+// last: it drops the sample the tests above share
+test("a ban drops the torrent and every piece of it from the cache", async () => {
+  const resource = await engine.submit(torrentUpload(torrent).data);
+  assert.ok(existsSync(join(dir, resource.id)));
+  await engine.remove(resource.id);
+  assert.equal(existsSync(join(dir, resource.id)), false);
+  assert.equal(existsSync(join(dir, `${resource.id}.torrent`)), false);
+});

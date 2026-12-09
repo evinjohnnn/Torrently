@@ -100,3 +100,21 @@ export interface UserAddon {
   name: string;
   enabled: boolean;
 }
+/** GET /api/admin/bans — torrents an admin removed after a report. */
+export interface BannedTorrent {
+  /** the infohash */
+  id: string;
+  name: string | null;
+  reason: string;
+  createdAt: string;
+  bannedBy: string | null;
+}
+/** GET /api/admin/reports — what users reported, newest first. */
+export interface AbuseReport {
+  id: string;
+  resourceId: string | null;
+  name: string | null;
+  reason: string;
+  createdAt: string;
+  banned: boolean;
+}

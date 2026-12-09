@@ -3561,15 +3561,15 @@ footer > span {
   }
   .sidebar nav {
     position: fixed;
-    left: 12px;
-    right: 12px;
-    bottom: max(12px, env(safe-area-inset-bottom));
+    left: 14px;
+    right: 14px;
+    bottom: max(14px, env(safe-area-inset-bottom));
     z-index: 40;
     flex-direction: row;
     align-items: center;
-    gap: 2px;
-    padding: 6px;
-    border-radius: 24px;
+    gap: 0;
+    padding: 5px;
+    border-radius: var(--pill);
     background: var(--glass), rgba(255, 255, 255, 0.5);
     border: 1px solid var(--glass-line);
     box-shadow:
@@ -3587,52 +3587,83 @@ footer > span {
     height: auto;
     flex-direction: column;
     gap: 3px;
-    min-height: 54px;
+    min-height: 52px;
     margin: 0;
-    padding: 6px 2px;
+    padding: 6px 2px 5px;
     border: 0;
     border-radius: var(--pill);
     background: none;
     box-shadow: none;
     color: var(--text-2);
     font-size: 10.5px;
-    font-weight: 500;
+    font-weight: 600;
+    letter-spacing: 0.01em;
     white-space: nowrap;
+    transition:
+      color 300ms ease,
+      transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
   }
-  /* the open tab is marked by colour alone, icon and label together */
+  /* the open tab: the glass lens behind it, and full-strength ink */
   .sidebar nav .nav-item.active {
     background: none;
-    color: var(--blue);
-    font-weight: 600;
+    color: var(--text);
   }
-  /* "Home" is the dock's centrepiece: a filled circle between
-     the four tabs, its label left to the button's aria-label */
+  /* "Home" keeps the middle as the dock's centrepiece: just its icon, no
+     ring or fill; the lens marks it when open, as for every tab. Its label
+     is left to the button's aria-label */
+  /* .nav-item.nav-open: outranks the dock's "no shadow on tabs" rule below */
+  .app-shell .sidebar nav .nav-item.nav-open {
+    flex: 0 0 52px;
+    height: 52px;
+    min-height: 0;
+    margin: 0 4px;
+    padding: 0;
+    border-radius: 50%;
+    background: none;
+    color: var(--text-2);
+    box-shadow: none;
+    transition:
+      color 200ms ease,
+      transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  .app-shell .sidebar nav .nav-item.nav-open.active {
+    color: var(--text);
+  }
+  /* its own small lens of clear glass bends the page behind it; a pull
+     drags the button, so the touch is the button's, not a scroll */
+  .app-shell .sidebar nav .nav-item.nav-open {
+    isolation: isolate;
+    touch-action: none;
+  }
+  /* clear glass, as light sees it: almost nothing inside but the bend at
+     the edge, a rim that catches light top-left and bottom-right and fades
+     along the sides, and a soft shadow under the drop */
+  .sidebar nav .nav-open > .home-glass {
+    display: block;
+    background-color: rgb(255 255 255 / 0.025);
+    background-image: none !important;
+    box-shadow: inset 0 0 8px rgb(255 255 255 / 0.08);
+  }
+  .sidebar nav .nav-open > :not(.liquid-glass) {
+    position: relative;
+    z-index: 1;
+  }
+  .sidebar nav .nav-open svg {
+    width: 23px;
+    height: 23px;
+  }
+  .sidebar nav .nav-open .nav-label {
+    display: none;
+  }
   .sidebar nav .nav-open {
     order: 1;
   }
   .sidebar nav :is(.nav-downloads, .nav-settings) {
     order: 2;
   }
-  .app-shell .sidebar nav .nav-open {
-    flex: 0 0 50px;
-    height: 50px;
-    min-height: 0;
-    margin: 0 6px;
-    padding: 0;
-    border-radius: 50%;
-    background: var(--blue);
-    color: #fff;
-    box-shadow: 0 10px 22px -10px var(--blue);
-  }
-  .sidebar nav .nav-open svg {
-    width: 24px;
-    height: 24px;
-  }
-  .sidebar nav .nav-open .nav-label {
-    display: none;
-  }
+  /* a press dips the tab at once, before the lens moves */
   .sidebar nav .nav-item:active {
-    transform: scale(0.96);
+    transform: scale(0.95);
   }
   .nav-label {
     position: static;
@@ -3935,6 +3966,96 @@ footer > span {
   .sidebar nav > :not(.liquid-glass) {
     position: relative;
     z-index: 1;
+  }
+  /* Liquid Glass: clearer than frost, a bright rim where light catches the
+     top edge, and a shadow tinted by the scene instead of flat black */
+  /* the whole dock is one clear glass: a faint glow and the bend at its
+     edge, barely smoked; no line, no shadow, so the page shows through */
+  .sidebar nav > .dock-glass {
+    /* the faintest smoke, so labels sit on the glass */
+    background-color: rgb(0 0 0 / 0.1);
+    background-image: none !important;
+    box-shadow: inset 0 0 14px rgb(255 255 255 / 0.06);
+  }
+  /* the lens: a faint drop of the same glass under the open tab, sliding
+     to the next one like iOS's tab bar */
+  .sidebar nav > .dock-lens {
+    position: absolute;
+    z-index: 0;
+    top: 5px;
+    bottom: 5px;
+    left: 0;
+    width: var(--lens-w, 0);
+    border-radius: var(--pill);
+    background: rgb(255 255 255 / 0.07);
+    box-shadow: inset 0 0 10px rgb(255 255 255 / 0.05);
+    translate: var(--lens-x, 0) 0;
+    transition:
+      translate 280ms cubic-bezier(0.32, 0.72, 0, 1),
+      width 280ms cubic-bezier(0.32, 0.72, 0, 1),
+      opacity 200ms ease;
+  }
+  /* a rim of light for the lens alone (the bar and Home stay bare): a turning gradient
+     masked to a thin ring, bright where light catches, gone along the sides */
+  .sidebar nav > .dock-lens::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    padding: 1.25px;
+    border-radius: inherit;
+    background: conic-gradient(
+      from 200deg,
+      rgb(255 255 255 / calc(0.85 * var(--rim-light, 1))),
+      rgb(255 255 255 / calc(0.18 * var(--rim-light, 1))) 22%,
+      rgb(255 255 255 / calc(0.06 * var(--rim-light, 1))) 40%,
+      rgb(255 255 255 / calc(0.6 * var(--rim-light, 1))) 58%,
+      rgb(255 255 255 / calc(0.12 * var(--rim-light, 1))) 78%,
+      rgb(255 255 255 / calc(0.85 * var(--rim-light, 1)))
+    );
+    -webkit-mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask:
+      linear-gradient(#000 0 0) content-box exclude,
+      linear-gradient(#000 0 0);
+    pointer-events: none;
+  }
+  .sidebar nav > .dock-lens::after {
+    --rim-light: 0.45;
+  }
+  /* clear glass lets the posters through: a soft shadow keeps labels legible */
+  .sidebar nav .nav-item {
+    text-shadow: 0 1px 2px rgb(0 0 0 / 0.4);
+  }
+  .sidebar nav .nav-item svg {
+    filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.45));
+  }
+  /* a page outside the tabs (a film, a torrent) leaves no tab lit */
+  .sidebar nav[data-lens="off"] > .dock-lens {
+    opacity: 0;
+  }
+}
+.dock-lens,
+.home-glass {
+  display: none;
+}
+@media (max-width: 760px) {
+  .dock-lens {
+    display: block;
+  }
+}
+@media (max-width: 760px) and (prefers-reduced-motion: reduce) {
+  .sidebar nav > .dock-lens {
+    transition: opacity 200ms ease;
+  }
+}
+@media (max-width: 760px) and (prefers-reduced-transparency: reduce) {
+  .sidebar nav > .dock-glass {
+    background-color: var(--bg);
+    background-image: none !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
   }
 }
 
@@ -4432,15 +4553,17 @@ footer > span {
   text-shadow: none;
 }
 
-/* dark: the glass bars lose their bent-light shine and rim, keeping a plain frost */
-:root[data-theme="dark"] .app-shell .liquid-glass {
+/* dark: the glass bars lose their bent-light shine and rim, keeping a plain
+   frost. The phone dock and its Home button stay real glass: they bend
+   what is behind them */
+:root[data-theme="dark"] .app-shell .liquid-glass:not(.home-glass, .dock-glass) {
   backdrop-filter: blur(16px) saturate(1.2) !important;
   -webkit-backdrop-filter: blur(16px) saturate(1.2) !important;
   /* the specular highlight is drawn as an inline background image */
   background-image: none !important;
   box-shadow: none;
 }
-:root[data-theme="dark"] .app-shell .liquid-glass svg {
+:root[data-theme="dark"] .app-shell .liquid-glass:not(.home-glass, .dock-glass) svg {
   display: none;
 }
 
@@ -4790,6 +4913,39 @@ footer > span {
 .movie-play svg {
   fill: currentColor;
 }
+/* "Reviews" beside the bookmark: the round button's glass, as a pill */
+.movie-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: var(--pill);
+  background: rgb(255 255 255 / 0.12);
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    transform 160ms var(--ease),
+    background-color 200ms ease;
+}
+.movie-pill small {
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}
+.movie-pill:active {
+  transform: scale(0.95);
+}
+@media (hover: hover) and (pointer: fine) {
+  .movie-pill:hover {
+    background: rgb(255 255 255 / 0.2);
+  }
+}
 .movie-round {
   display: grid;
   place-items: center;
@@ -4923,20 +5079,6 @@ footer > span {
   overflow: hidden;
   min-height: 3lh;
 }
-.movie-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 16px;
-  margin: 24px 32px 0;
-  border-bottom: 0.5px solid var(--glass-line);
-  scroll-margin-top: 16px;
-}
-.movie-tabs [role="tablist"] {
-  display: flex;
-  gap: 26px;
-  margin-right: auto;
-}
 .movie-panel {
   padding: 16px 32px 0;
 }
@@ -4994,86 +5136,6 @@ footer > span {
   to {
     transform: rotate(360deg);
   }
-}
-/* the streams page's nav bar stays put while the list scrolls */
-.movie-bar {
-  position: sticky;
-  z-index: 3;
-  top: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 12px;
-  padding: 14px 16px;
-  background: rgb(14 14 16 / 0.45);
-  -webkit-backdrop-filter: blur(20px) saturate(1.6);
-  backdrop-filter: blur(20px) saturate(1.6);
-  border-bottom: 0.5px solid var(--glass-line);
-}
-.movie-bar-title {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-  margin: -6px;
-  padding: 6px;
-  border: 0;
-  border-radius: 10px;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition: background-color 200ms ease;
-}
-.movie-bar img {
-  width: 32px;
-  aspect-ratio: 2 / 3;
-  border-radius: 5px;
-  object-fit: cover;
-  background: var(--hover);
-}
-.movie-bar strong {
-  font-size: 17px;
-  font-weight: 650;
-  letter-spacing: -0.01em;
-}
-.movie-bar small {
-  margin-top: 1px;
-  font-size: 12px;
-  color: var(--text-2);
-}
-.movie-bar strong,
-.movie-bar small {
-  display: block;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-/* in the streams view's bar: the same bare mark, in the row */
-.movie-bar .movie-close {
-  position: relative;
-  top: auto;
-  right: auto;
-  flex: none;
-  width: 36px;
-  height: 36px;
-  color: var(--text);
-}
-.movie-bar .movie-close svg {
-  filter: none;
-}
-@media (hover: hover) and (pointer: fine) {
-  .movie-bar .movie-close:hover::before {
-    background: rgb(255 255 255 / 0.1);
-  }
-  .movie-bar-title:hover {
-    background: var(--hover);
-  }
-}
-.movie-bar + .movie-tabs {
-  margin-top: 8px;
 }
 /* HEVC / HDR: on shows them, off hides them */
 .movie-switch {
@@ -5482,31 +5544,6 @@ footer > span {
 .movie-empty .movie-more {
   margin: 4px auto 0;
 }
-.movie-tabs button {
-  position: relative;
-  padding: 12px 0;
-  border: 0;
-  background: none;
-  color: var(--text-3);
-  font: inherit;
-  font-size: 15px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: color 200ms ease;
-}
-.movie-tabs button[aria-selected="true"] {
-  color: var(--text);
-}
-.movie-tabs button[aria-selected="true"]::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -0.5px;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--text);
-}
 .movie-empty {
   display: flex;
   flex-direction: column;
@@ -5520,14 +5557,6 @@ footer > span {
 .movie-empty small {
   font-size: 12.5px;
   color: var(--text-3);
-}
-.movie-reviews {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
 }
 /* glass panes on the sheet's material */
 .movie-best,
@@ -5789,25 +5818,6 @@ footer > span {
   align-items: center;
   gap: 6px;
 }
-.movie-reviews li {
-  padding: 12px 14px;
-  border: 1px solid var(--hairline);
-  border-radius: var(--r-sm);
-}
-.movie-reviews strong {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 13.5px;
-}
-.movie-reviews p {
-  margin: 6px 0 0;
-  font-size: 13.5px;
-  line-height: 1.55;
-  color: var(--text-2);
-  white-space: pre-line;
-  overflow-wrap: anywhere;
-}
 @media (max-width: 560px) {
   .movie-actions,
   .movie-body,
@@ -5827,9 +5837,6 @@ footer > span {
     justify-content: center;
     height: 48px;
     white-space: nowrap;
-  }
-  .movie-tabs {
-    margin-inline: 18px;
   }
   .movie-facts {
     margin-left: 0;
@@ -8671,31 +8678,11 @@ a.flix-remove {
 
 /* ───────── Addon picker ───────── */
 
-/* the movie sheet's empty state offers the picker */
-.addon-setup {
-  align-self: center;
-  margin-top: 12px;
-  height: 38px;
-  padding: 0 18px;
-  border: 0.5px solid var(--glass-line);
-  border-radius: 10px;
-  background: rgb(var(--ink-rgb) / 0.06);
-  color: var(--text);
-  font: inherit;
-  font-size: 13.5px;
-  font-weight: 600;
-  cursor: pointer;
-  transition:
-    background-color 160ms ease,
-    transform 160ms var(--ease);
-}
-.addon-setup:hover {
-  background: rgb(var(--ink-rgb) / 0.11);
-}
-.addon-setup:active,
 .addon-browse:active,
-.addon-primary:active:not(:disabled) {
-  transform: scale(0.97);
+.addon-primary:active:not(:disabled),
+.addon-icon:active,
+.addon-chip:active {
+  transform: scale(0.96);
 }
 .addon-browse {
   display: inline-flex;
@@ -8711,140 +8698,245 @@ a.flix-remove {
   font-weight: 600;
   cursor: pointer;
 }
+/* the picker: the movie sheet's dark glass, whichever theme the page is in */
 .addon-wizard {
-  width: min(640px, calc(100vw - 32px));
+  color-scheme: dark;
+  --text: #f5f5f7;
+  --text-2: rgb(235 235 245 / 0.7);
+  --text-3: rgb(235 235 245 / 0.52);
+  --line: rgb(255 255 255 / 0.09);
+  --olive: #bccd74;
+  width: min(600px, calc(100vw - 32px));
   max-height: min(720px, calc(100dvh - 48px));
-  padding: 22px 22px 16px;
-  border: 0.5px solid var(--glass-line);
-  border-radius: 18px;
-  background: var(--bg);
+  padding: 22px 24px 18px;
+  border: 0;
+  border-radius: 22px;
+  background:
+    radial-gradient(80% 50% at 100% 0%, rgb(140 84 44 / 0.22), transparent 70%),
+    radial-gradient(70% 45% at 0% 100%, rgb(44 62 92 / 0.2), transparent 70%),
+    rgb(22 21 24 / 0.96);
+  -webkit-backdrop-filter: blur(30px) saturate(1.4);
+  backdrop-filter: blur(30px) saturate(1.4);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.08),
+    0 0 0 0.5px rgb(255 255 255 / 0.12),
+    0 50px 100px -30px rgb(0 0 0 / 0.85);
   color: var(--text);
-  box-shadow: 0 40px 80px -30px rgb(0 0 0 / 0.7);
   overflow: auto;
   overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.addon-wizard:focus {
+  outline: none;
+}
+.addon-wizard::-webkit-scrollbar {
+  display: none;
 }
 .addon-wizard[open] {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  animation: movie-in 240ms var(--ease);
+  gap: 16px;
+  animation: movie-in 260ms var(--ease);
 }
 .addon-wizard::backdrop {
-  background: rgb(0 0 0 / 0.55);
+  background: rgb(0 0 0 / 0.5);
 }
-.addon-wizard input[type="checkbox"] {
-  flex: none;
-  width: 18px;
-  height: 18px;
-  margin: 0;
-  accent-color: var(--accent);
+.addon-head h2 {
+  margin: 14px 0 0;
+  font-size: 24px;
+  line-height: 1.15;
+  font-weight: 600;
+  letter-spacing: -0.03em;
 }
-.addon-wizard header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-}
-.addon-wizard h2 {
-  margin: 0;
-  font-size: 20px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-}
-.addon-wizard header p {
-  margin: 4px 0 0;
+.addon-head p {
+  max-width: 46ch;
+  margin: 6px 0 0;
   font-size: 14px;
+  line-height: 1.5;
   color: var(--text-2);
 }
-.addon-x,
-.addon-back {
-  display: inline-flex;
+/* "Step 1 of 2", two bars that fill, and the ways out */
+.addon-steps {
+  display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 10px;
+  min-height: 32px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.addon-progress {
+  display: flex;
+  gap: 4px;
+}
+.addon-progress i {
+  width: 22px;
+  height: 3px;
+  border-radius: 2px;
+  background: rgb(255 255 255 / 0.14);
+  transition: background-color 300ms ease;
+}
+.addon-progress i.on {
+  background: var(--olive);
+}
+.addon-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-left: -6px;
+  padding: 0;
   border: 0;
-  border-radius: 8px;
+  border-radius: 10px;
   background: none;
   color: var(--text-2);
+  cursor: pointer;
+  transition:
+    background-color 160ms ease,
+    color 160ms ease,
+    transform 160ms var(--ease);
+}
+.addon-icon.addon-close {
+  margin: 0 -8px 0 auto;
+}
+.addon-icon:hover {
+  background: rgb(255 255 255 / 0.08);
+  color: var(--text);
+}
+.addon-label-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: -6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.addon-text {
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--olive);
   font: inherit;
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
 }
-.addon-x {
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  margin: -6px -8px 0 0;
+.addon-text:hover {
+  color: #d6e39a;
 }
-.addon-back {
-  height: 32px;
-  padding: 0 8px 0 4px;
-  margin-left: -4px;
-}
-.addon-x:hover,
-.addon-back:hover {
-  background: var(--hover);
-  color: var(--text);
-}
-.addon-check {
-  display: flex;
-  align-items: center;
+/* a catalogue, or an addon: the whole tile is the checkbox, and a round
+   tick on the right fills when it's picked */
+.addon-sources {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
-  font-size: 14px;
-  color: var(--text-2);
-  cursor: pointer;
 }
-.addon-sources,
+.addon-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 16px;
+  border-radius: 16px;
+  background: rgb(255 255 255 / 0.045);
+  box-shadow: inset 0 0 0 1px var(--line);
+  cursor: pointer;
+  transition:
+    background-color 180ms ease,
+    box-shadow 180ms ease;
+}
+/* a catalogue tile's words keep clear of its tick */
+.addon-sources .addon-tile {
+  padding-right: 48px;
+}
+.addon-tile:hover {
+  background: rgb(255 255 255 / 0.07);
+}
+.addon-tile.on {
+  background: rgb(188 205 116 / 0.1);
+  box-shadow: inset 0 0 0 1.5px rgb(188 205 116 / 0.7);
+}
+.addon-tile:has(:focus-visible) {
+  outline: 2px solid var(--olive);
+  outline-offset: 2px;
+}
+.addon-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: rgb(255 255 255 / 0.07);
+  color: var(--text);
+  object-fit: cover;
+  font-size: 16px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+.addon-tile.on .addon-mark:not(img) {
+  background: rgb(188 205 116 / 0.18);
+  color: var(--olive);
+}
+.addon-tile-text {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.addon-tile strong {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.addon-tile small {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-2);
+}
+.addon-tick {
+  position: absolute;
+  /* in the middle of the row, however tall its text runs */
+  top: 50%;
+  right: 16px;
+  translate: 0 -50%;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / 0.28);
+  color: transparent;
+  transition:
+    background-color 180ms ease,
+    box-shadow 180ms ease,
+    color 180ms ease,
+    transform 180ms var(--ease);
+}
+.addon-tile.on .addon-tick {
+  background: var(--olive);
+  box-shadow: none;
+  color: #141416;
+  transform: scale(1.04);
+}
+/* step 2's addons: a row, the tick in line with the name */
 .addon-list {
   display: grid;
-  gap: 10px;
+  gap: 8px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.addon-card {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 16px;
-  border: 0.5px solid var(--glass-line);
-  border-radius: 14px;
-  cursor: pointer;
-  transition:
-    border-color 160ms ease,
-    background-color 160ms ease;
-}
-.addon-card:hover {
-  background: var(--hover);
-}
-.addon-card.on {
-  border-color: var(--accent);
-  background: rgb(var(--ink-rgb) / 0.04);
-}
-.addon-card > span:last-child {
-  display: grid;
-  gap: 3px;
-  min-width: 0;
-}
-.addon-card strong {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 8px;
-  font-size: 15px;
-  font-weight: 600;
-}
-.addon-card small {
-  font-size: 13px;
-  line-height: 1.4;
-  color: var(--text-2);
-}
 .addon-row {
+  flex-direction: row;
   align-items: flex-start;
-  padding: 12px 14px;
-}
-.addon-row input {
-  margin-top: 11px !important;
+  gap: 14px;
+  padding: 14px 52px 14px 14px;
 }
 .addon-row small {
   display: -webkit-box;
@@ -8853,42 +8945,39 @@ a.flix-remove {
   line-clamp: 2;
   overflow: hidden;
 }
+.addon-row.have {
+  cursor: default;
+  opacity: 0.7;
+}
 .addon-row em {
-  padding: 1px 7px;
-  border-radius: var(--pill);
-  background: rgb(var(--ink-rgb) / 0.08);
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgb(255 255 255 / 0.08);
   font-size: 11px;
   font-style: normal;
   font-weight: 600;
   color: var(--text-2);
 }
 .addon-row em.official {
-  background: color-mix(in srgb, var(--accent) 22%, transparent);
-  color: var(--accent-text, var(--accent));
+  background: rgb(188 205 116 / 0.16);
+  color: var(--olive);
 }
-.addon-logo {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
-  background: rgb(var(--ink-rgb) / 0.08);
-  object-fit: cover;
-  font-size: 16px;
-  font-weight: 700;
-  text-transform: uppercase;
-  color: var(--text-2);
+.addon-tools {
+  display: flex;
+  gap: 8px;
 }
 .addon-search {
   display: flex;
+  flex: 1;
   align-items: center;
   gap: 8px;
-  height: 40px;
-  padding: 0 12px;
-  border: 0.5px solid var(--glass-line);
-  border-radius: 10px;
+  height: 42px;
+  padding: 0 14px;
+  border-radius: 12px;
+  background: rgb(255 255 255 / 0.06);
+  box-shadow: inset 0 0 0 1px var(--line);
   color: var(--text-3);
+  transition: box-shadow 160ms ease;
 }
 .addon-search input {
   flex: 1;
@@ -8902,22 +8991,37 @@ a.flix-remove {
   outline: none;
 }
 .addon-search:focus-within {
-  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1.5px rgb(188 205 116 / 0.7);
 }
-.addon-tools {
-  display: flex;
-  flex-wrap: wrap;
+.addon-chip {
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px 16px;
+  height: 42px;
+  padding: 0 14px;
+  border-radius: 12px;
+  background: rgb(255 255 255 / 0.06);
+  box-shadow: inset 0 0 0 1px var(--line);
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-2);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 160ms ease,
+    color 160ms ease,
+    transform 160ms var(--ease);
 }
-.addon-tools small {
-  margin-left: auto;
-  font-size: 12.5px;
-  color: var(--text-3);
+.addon-chip.on {
+  background: rgb(255 143 128 / 0.16);
+  box-shadow: inset 0 0 0 1px rgb(255 143 128 / 0.5);
+  color: #ffb4aa;
+}
+.addon-chip:has(:focus-visible) {
+  outline: 2px solid var(--olive);
+  outline-offset: 2px;
 }
 .addon-note {
-  padding: 24px 0;
+  padding: 28px 0;
   text-align: center;
   font-size: 14px;
   color: var(--text-2);
@@ -8925,38 +9029,398 @@ a.flix-remove {
 .addon-error {
   margin: 0;
   font-size: 13px;
-  color: #ff6961;
+  color: #ff8f80;
 }
+/* the count on the left, the way forward on the right */
 .addon-foot {
+  position: sticky;
+  bottom: -18px;
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 -24px;
+  padding: 14px 24px;
+  border-top: 1px solid var(--line);
+  background: rgb(22 21 24 / 0.92);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  font-size: 13px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
 }
 .addon-primary {
-  height: 38px;
-  padding: 0 20px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 18px 0 20px;
   border: 0;
-  border-radius: 10px;
-  background: var(--fill-ink);
-  color: var(--on-text);
+  border-radius: 13px;
+  background: #f5f5f7;
+  color: #111113;
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 12px 30px -12px rgb(245 245 247 / 0.4);
   font: inherit;
-  font-size: 14px;
+  font-size: 14.5px;
   font-weight: 600;
   cursor: pointer;
-  transition: transform 160ms var(--ease);
+  transition:
+    transform 160ms var(--ease),
+    opacity 200ms ease,
+    box-shadow 200ms ease;
+}
+.addon-primary:hover:not(:disabled) {
+  background: #fff;
 }
 .addon-primary:disabled {
-  opacity: 0.4;
+  opacity: 0.32;
+  box-shadow: none;
   cursor: default;
 }
+.addon-primary:focus-visible,
+.addon-icon:focus-visible,
+.addon-text:focus-visible {
+  outline: 2px solid var(--olive);
+  outline-offset: 3px;
+}
 .addon-disclaimer {
-  margin: 4px 0 0;
-  text-align: center;
+  display: flex;
+  gap: 8px;
+  margin: 0;
   font-size: 11.5px;
   line-height: 1.5;
   color: var(--text-3);
 }
+.addon-disclaimer svg {
+  flex: none;
+  margin-top: 1px;
+}
+@media (max-width: 560px) {
+  .addon-wizard {
+    padding: 18px 18px 14px;
+  }
+  .addon-sources {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .addon-foot {
+    margin-inline: -18px;
+    padding-inline: 18px;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .addon-wizard[open] {
     animation: none;
+  }
+}
+
+/* a film with nowhere to look for streams: the Streams page's welcome,
+   centred on this one film's poster */
+/* the streams and reviews pages have no heading: a back arrow sits where
+   the details' × would, mirrored to the left, and the page starts under it */
+.movie-back {
+  right: auto;
+  left: 14px;
+}
+.movie-page-panel {
+  padding-top: 62px;
+}
+/* the panel takes the sheet's spare height and holds the page in its middle */
+.movie-panel:has(> .movie-nostreams) {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  padding-top: 0;
+}
+.movie-nostreams {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding: 32px 16px;
+  text-align: center;
+}
+.movie-nostreams > * {
+  margin: 0;
+  animation: welcome-rise 800ms cubic-bezier(0.23, 1, 0.32, 1) backwards;
+}
+.movie-nostreams > :nth-child(2) { animation-delay: 80ms; }
+.movie-nostreams > :nth-child(3) { animation-delay: 150ms; }
+.movie-nostreams > :nth-child(4) { animation-delay: 220ms; }
+.movie-nostreams img {
+  width: 132px;
+  aspect-ratio: 2 / 3;
+  margin-bottom: 10px;
+  border-radius: 12px;
+  object-fit: cover;
+  background: var(--hover);
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.1),
+    0 30px 60px -20px rgb(0 0 0 / 0.8);
+}
+.movie-nostreams h3 {
+  font-size: clamp(28px, 5vw, 40px);
+  line-height: 1.05;
+  font-weight: 600;
+  letter-spacing: -0.04em;
+  text-wrap: balance;
+}
+.movie-nostreams h3 span {
+  color: rgb(235 235 245 / 0.48);
+}
+.movie-nostreams p {
+  max-width: 380px;
+  font-size: 16px;
+  line-height: 1.55;
+  color: var(--text-2);
+}
+.movie-nostreams button {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  height: 48px;
+  margin-top: 8px;
+  padding: 0 22px 0 18px;
+  border: 0;
+  border-radius: 13px;
+  background: #f5f5f7;
+  color: #111113;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.9),
+    0 1px 2px rgb(0 0 0 / 0.4),
+    0 16px 40px -14px rgb(245 245 247 / 0.45);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    transform 160ms cubic-bezier(0.23, 1, 0.32, 1),
+    background-color 200ms ease;
+}
+.movie-nostreams button:active {
+  transform: scale(0.97);
+}
+.movie-nostreams button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .movie-nostreams button:hover {
+    background: #fff;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .movie-nostreams > * {
+    animation: none;
+  }
+}
+
+/* the reviews page, split: who loved it beside who didn't, the split as one
+   bar over both, and the reviews with no score set apart below */
+.review-split {
+  --high: #bccd74;
+  --mid: #e2c07c;
+  --low: #ff8f80;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  padding: 12px 0 8px;
+}
+/* the tones colour the scores and headings, never a whole card */
+.review-split :is(h4, .review-score, .review-legend strong).high { color: var(--high); }
+.review-split :is(h4, .review-score, .review-legend strong).mid { color: var(--mid); }
+.review-split :is(h4, .review-score, .review-legend strong).low { color: var(--low); }
+.review-verdict {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.review-verdict h3 {
+  margin: 0;
+  font-size: clamp(24px, 4.4vw, 30px);
+  line-height: 1.1;
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+.review-verdict h3 span {
+  color: rgb(235 235 245 / 0.5);
+}
+.review-bar {
+  display: flex;
+  gap: 4px;
+  height: 12px;
+}
+.review-bar span {
+  border-radius: 3px;
+}
+.review-bar .high { background: var(--high); }
+.review-bar .mid { background: var(--mid); }
+.review-bar .low { background: var(--low); }
+.review-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 16px;
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.review-legend strong {
+  font-weight: 600;
+}
+/* one column per side that has reviews; on a phone they stack */
+.review-columns {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+.review-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.review-group h4,
+.review-unscored h4 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.review-split ul {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.review-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 16px;
+  border-radius: 14px;
+}
+.review-card.high {
+  background: rgb(188 205 116 / 0.09);
+}
+.review-card.low {
+  background: rgb(255 143 128 / 0.08);
+}
+.review-card header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+}
+.review-card strong {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 14.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.review-score {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.review-card p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+  overflow: hidden;
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: rgb(235 235 245 / 0.8);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.review-card p.open {
+  display: block;
+}
+.review-more {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-text, var(--accent));
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.review-more:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+.review-unscored {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+  padding: 16px 18px;
+  border: 1px dashed rgb(255 255 255 / 0.16);
+  border-radius: 14px;
+}
+.review-unscored h4 {
+  color: var(--text-2);
+}
+.review-unscored .review-card {
+  padding: 0;
+}
+.review-unscored ul {
+  gap: 16px;
+}
+@media (max-width: 560px) {
+  .review-columns {
+    grid-auto-flow: row;
+  }
+  .review-unscored {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+}
+
+/* "Reports" and "Banned" inside the admin's ban section */
+.ban-heading {
+  margin: 18px 0 2px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+/* iOS Safari zooms the page into any text field under 16px when it's
+   tapped, and leaves it zoomed (the page then sits cropped at the left).
+   Touch screens get 16px fields, so it never zooms; pinch-zoom still works */
+@media (pointer: coarse) {
+  input:not([type="checkbox"], [type="radio"], [type="range"]),
+  select,
+  textarea {
+    font-size: max(16px, 1em) !important;
+  }
+}
+/* where the glass can't refract (Safari, Firefox) it frosts instead: keep
+   that frost close to neutral, or a bright poster floods the dock with its
+   colour. Chromium's refraction is set inline and wins over these */
+@media (max-width: 760px) {
+  .sidebar nav > .dock-glass {
+    -webkit-backdrop-filter: blur(20px) saturate(1.1);
+    backdrop-filter: blur(20px) saturate(1.1);
+  }
+  .sidebar nav .nav-open > .home-glass {
+    -webkit-backdrop-filter: blur(10px) saturate(1.1);
+    backdrop-filter: blur(10px) saturate(1.1);
   }
 }

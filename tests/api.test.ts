@@ -464,3 +464,63 @@ test("each user keeps their own addons; the server stores, never fetches, them",
   assert.equal(streams.status, 200);
   assert.deepEqual((await streams.json()).data, []);
 });
+
+test("a ban takes a torrent off for every account and refuses it after", async () => {
+  const link = "magnet:?xt=urn:btih:" + resourceId;
+  const adminCookie = cookie,
+    adminCsrf = csrf;
+  const as = async (email: string, password: string) => {
+    const login = await request("/api/login", "POST", { email, password });
+    cookie = login.headers.get("set-cookie")!.split(";")[0];
+    csrf = (await login.json()).data.csrfToken;
+  };
+  await as("viewer@localhost.test", "other-user-password");
+  assert.equal(
+    (await request("/api/torrents", "POST", { magnet: link })).status,
+    201,
+  );
+  // only an admin bans
+  assert.equal(
+    (
+      await request("/api/admin/bans", "POST", {
+        target: link,
+        reason: "x".repeat(5),
+      })
+    ).status,
+    403,
+  );
+  const viewerCookie = cookie,
+    viewerCsrf = csrf;
+  cookie = adminCookie;
+  csrf = adminCsrf;
+  const ban = await request("/api/admin/bans", "POST", {
+    target: link,
+    reason: "Copyright notice from the owner",
+  });
+  assert.equal(ban.status, 200);
+  const banned = (await ban.json()).data;
+  assert.equal(banned.bans[0].id, resourceId);
+  assert.equal(banned.bans[0].name, "Controlled fixture");
+  // gone for the account that had it, and refused when added again
+  cookie = viewerCookie;
+  csrf = viewerCsrf;
+  assert.equal((await request(`/api/torrents/${resourceId}`)).status, 404);
+  const again = await request("/api/torrents", "POST", { magnet: link });
+  assert.equal(again.status, 451);
+  assert.equal((await again.json()).error.code, "BANNED");
+  // lifted, it can be added again
+  cookie = adminCookie;
+  csrf = adminCsrf;
+  assert.equal(
+    (await request(`/api/admin/bans/${resourceId}`, "DELETE")).status,
+    200,
+  );
+  cookie = viewerCookie;
+  csrf = viewerCsrf;
+  assert.equal(
+    (await request("/api/torrents", "POST", { magnet: link })).status,
+    201,
+  );
+  cookie = adminCookie;
+  csrf = adminCsrf;
+});
